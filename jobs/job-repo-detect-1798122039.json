@@ -4,7 +4,7 @@
  "mode": "detect-repo",
  "sourceDisplay": "https://huggingface.co/sshafiullah99/mini-gpt2",
  "destinationFolder": "/Hugging Face",
- "state": "running",
+ "state": "failed",
  "stage": "resolving_repository",
  "listingComplete": false,
  "listingPages": 0,
@@ -18,5 +18,13 @@
  "files": [],
  "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51603462421",
  "startedAt": 1798122079227,
- "updatedAt": 1798122079403
+ "updatedAt": 1798122081013,
+ "error": {
+  "stage": "resolving_repository",
+  "code": "NOT_FOUND",
+  "message": "Repository \"sshafiullah99/mini-gpt2\" was not found on Hugging Face (checked model, dataset, space). Check the URL.",
+  "retryable": false,
+  "httpStatus": 404,
+  "diagnosticId": "88d702e5"
+ }
 }
