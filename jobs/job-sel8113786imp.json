@@ -1,0 +1,29 @@
+{
+ "schemaVersion": 1,
+ "jobId": "job-sel8113786imp",
+ "mode": "import-repo",
+ "sourceDisplay": "https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+ "destinationFolder": "/Hugging Face",
+ "state": "failed",
+ "stage": "starting",
+ "listingComplete": false,
+ "listingPages": 0,
+ "totalFiles": 0,
+ "completedFiles": 0,
+ "failedFiles": 0,
+ "totalBytes": 0,
+ "uploadedBytes": 0,
+ "emptyDirectories": [],
+ "warnings": [],
+ "files": [],
+ "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51580960781",
+ "startedAt": 1798113814585,
+ "updatedAt": 1798113814585,
+ "error": {
+  "stage": "starting",
+  "code": "WORKER_ERROR",
+  "message": "The TeleDrive storage channel -1001234567890 is not reachable by this Telegram session (Could not find the input entity for {\"channelId\":\"1234567890\",\"className\":\"PeerChannel\"}.\n         Please read https://docs.telethon.dev/en/stable/concepts/enti).",
+  "retryable": false,
+  "diagnosticId": "c421945c"
+ }
+}
