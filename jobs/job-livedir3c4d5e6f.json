@@ -4,8 +4,8 @@
  "mode": "detect-direct",
  "sourceDisplay": "https://huggingface.co/gpt2/resolve/main/config.json",
  "destinationFolder": "/Hugging Face",
- "state": "running",
- "stage": "detecting_file",
+ "state": "detected",
+ "stage": "done",
  "listingComplete": false,
  "listingPages": 0,
  "totalFiles": 0,
@@ -18,5 +18,12 @@
  "files": [],
  "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51567738747",
  "startedAt": 1798108867724,
- "updatedAt": 1798108867915
+ "updatedAt": 1798108869387,
+ "file": {
+  "name": "config.json",
+  "contentType": "text/plain",
+  "size": 665,
+  "sourceHost": "huggingface.co",
+  "acceptRanges": true
+ }
 }
