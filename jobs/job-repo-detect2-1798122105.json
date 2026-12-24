@@ -1,0 +1,22 @@
+{
+ "schemaVersion": 1,
+ "jobId": "job-repo-detect2-1798122105",
+ "mode": "detect-repo",
+ "sourceDisplay": "https://huggingface.co/openai-community/gpt2",
+ "destinationFolder": "/Hugging Face",
+ "state": "running",
+ "stage": "resolving_repository",
+ "listingComplete": false,
+ "listingPages": 0,
+ "totalFiles": 0,
+ "completedFiles": 0,
+ "failedFiles": 0,
+ "totalBytes": 0,
+ "uploadedBytes": 0,
+ "emptyDirectories": [],
+ "warnings": [],
+ "files": [],
+ "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51603649394",
+ "startedAt": 1798122124915,
+ "updatedAt": 1798122125120
+}
