@@ -14,7 +14,9 @@
     "restore": "Restore",
     "deletePermanently": "Delete Permanently",
     "moveToTrash": "Move to Trash",
-    "downloadAsZip": "Download as ZIP"
+    "downloadAsZip": "Download as ZIP",
+    "moreActions": "More actions",
+    "getInfo": "Get Info"
   },
   "browser": {
     "fileType": {
@@ -115,7 +117,18 @@
       "documents": "Documents",
       "images": "Images",
       "videos": "Videos",
-      "audio": "Audio"
+      "audio": "Audio",
+      "dateLabel": "Filter by date",
+      "dateAny": "Any time",
+      "date7d": "Last 7 days",
+      "date30d": "Last 30 days",
+      "date1y": "Last year",
+      "sizeLabel": "Filter by size",
+      "sizeAny": "Any size",
+      "sizeSmall": "< 1 MB",
+      "sizeMedium": "1 – 100 MB",
+      "sizeLarge": "> 100 MB",
+      "clear": "Clear filters"
     },
     "sections": {
       "folders": "Folders",
@@ -194,7 +207,8 @@
         "description_one": "This will permanently delete <strong>{{count}} selected item</strong> from your Telegram storage channel. This action cannot be undone.",
         "description_other": "This will permanently delete <strong>{{count}} selected items</strong> from your Telegram storage channel. This action cannot be undone."
       }
-    }
+    },
+    "selectAll": "Select all items"
   },
   "actions": {
     "bootstrapPending": "Still loading your drive — please retry in a moment.",
@@ -283,6 +297,18 @@
       "title": "Previous versions",
       "none": "No earlier versions kept for this file.",
       "download": "Download"
-    }
+    },
+    "encrypted": "End-to-end encrypted",
+    "offline": "Available offline",
+    "starred": "Starred",
+    "totalSize": "Total size",
+    "size": "Size",
+    "contents": "Contents",
+    "type": "Type",
+    "folder": "Folder",
+    "location": "Location",
+    "modified": "Last modified",
+    "breakdown": "Storage Breakdown",
+    "contentsSummary": "{{files}} files, {{folders}} folders"
   }
 }

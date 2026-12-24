@@ -46,7 +46,7 @@ on:
         default: '/Hugging Face'
         type: string
       import_scope:
-        description: 'repo (whole repository) | path (only the sub-path in the URL)'
+        description: 'repo (whole repository, selection read from requests/<job_id>.json) | path (only the sub-path in the URL)'
         required: false
         default: 'repo'
         type: choice

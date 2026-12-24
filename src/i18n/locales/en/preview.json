@@ -154,7 +154,10 @@
     "columns_other": "{{count}} columns",
     "empty": "Empty dataset",
     "columnFallback": "Column {{letter}}",
-    "cellTitle": "{{value}} (Click to copy)"
+    "cellTitle": "{{value}} (Click to copy)",
+    "loadMore": "+500 more",
+    "showAll": "Show all",
+    "partialNotice": "Showing {{shown}} of {{total}} rows"
   },
   "codeEditor": {
     "loading": "Loading editor…"
@@ -168,5 +171,6 @@
     "slideLabel": "Slide {{number}} of {{total}}",
     "emptySlide": "Empty slide",
     "speakerNotes": "Notes:"
-  }
+  },
+  "connecting": "Connecting..."
 }

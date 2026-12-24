@@ -78,17 +78,14 @@ export default function ConnectAiPage() {
   const [tokenName, setTokenName] = useState("");
   const [expiresInDays, setExpiresInDays] = useState("");
 
-  const cT = (key: string, fallback: string) =>
-    (t(`connectAi.${key}` as any) as string) || fallback;
-
   const handleCreate = async () => {
     const days = expiresInDays.trim() ? Number(expiresInDays) : undefined;
     const raw = await createIntegrationToken(tokenName.trim(), days);
     if (raw) {
       setShowRaw(true);
-      toast.success(cT("created", "Token created"));
+      toast.success(t("connectAi.created", { defaultValue: "Token created" }));
     } else {
-      toast.error(cT("errors.saveFailed", "Could not save the token."));
+      toast.error(t("connectAi.errors.saveFailed", { defaultValue: "Could not save the token." }));
     }
   };
 
@@ -123,21 +120,21 @@ export default function ConnectAiPage() {
   };
 
   const handleRevokeAll = async () => {
-    if (!window.confirm(cT("list.revokeAllConfirm", "Revoke all AI integration tokens?"))) {
+    if (!window.confirm(t("connectAi.list.revokeAllConfirm", { defaultValue: "Revoke all AI integration tokens?" }))) {
       return;
     }
     try {
       await revokeAllTokens();
-      toast.success(cT("list.revokedAll", "All tokens revoked"));
+      toast.success(t("connectAi.list.revokedAll", { defaultValue: "All tokens revoked" }));
     } catch {
-      toast.error(cT("errors.revokeFailed", "Could not revoke tokens."));
+      toast.error(t("connectAi.errors.revokeFailed", { defaultValue: "Could not revoke tokens." }));
     }
   };
 
   const statusBadge = (token: AiToken) => {
-    if (token.revoked) return cT("list.revoked", "Revoked");
-    if (isExpired(token)) return cT("list.expired", "Expired");
-    return cT("list.active", "Active");
+    if (token.revoked) return t("connectAi.list.revoked", { defaultValue: "Revoked" });
+    if (isExpired(token)) return t("connectAi.list.expired", { defaultValue: "Expired" });
+    return t("connectAi.list.active", { defaultValue: "Active" });
   };
 
   const badgeClass = (token: AiToken) => {
@@ -161,11 +158,11 @@ export default function ConnectAiPage() {
         <div className="mt-3 flex items-center gap-2">
           <Bot className="h-5 w-5 text-[#0b57d0] dark:text-[#a8c7fa]" />
           <h1 className="text-sm font-semibold text-[#1f1f1f] dark:text-[#e3e3e3]">
-            {cT("title", "Connect AI")}
+            {t("connectAi.title", { defaultValue: "Connect AI" })}
           </h1>
         </div>
         <p className="text-xs text-[#666] dark:text-[#9ca3af] mt-1">
-          {cT("description", "Connect AI clients and agents to TeleDrive using scoped, revocable access tokens.")}
+          {t("connectAi.description", { defaultValue: "Connect AI clients and agents to TeleDrive using scoped, revocable access tokens." })}
         </p>
       </div>
 
@@ -174,17 +171,17 @@ export default function ConnectAiPage() {
           {/* Intro */}
           <Card className="border border-slate-200/50 dark:border-white/[0.04]">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-              <CardTitle className="text-sm font-semibold">{cT("subtitle", "AI integrations")}</CardTitle>
+              <CardTitle className="text-sm font-semibold">{t("connectAi.subtitle", { defaultValue: "AI integrations" })}</CardTitle>
               <CardDescription className="text-xs text-[#666] dark:text-[#9ca3af]">
-                {cT("leastPrivilege", "Least privilege: start with no scopes and add only what the integration needs.")}
+                {t("connectAi.leastPrivilege", { defaultValue: "Least privilege: start with no scopes and add only what the integration needs." })}
               </CardDescription>
             </CardHeader>
             <CardContent className="pt-0">
               <p className="text-sm text-[#444746] dark:text-[#c4c7c5] leading-relaxed">
-                {cT("intro", "Create an access token for each AI client or agent you want to connect to TeleDrive.")}
+                {t("connectAi.intro", { defaultValue: "Create an access token for each AI client or agent you want to connect to TeleDrive." })}
               </p>
               <p className="text-sm text-[#444746] dark:text-[#c4c7c5] mt-2 leading-relaxed">
-                {cT("neverSend", "Never share your Telegram phone code, session string, API hash, or encryption passphrase.")}
+                {t("connectAi.neverSend", { defaultValue: "Never share your Telegram phone code, session string, API hash, or encryption passphrase." })}
               </p>
             </CardContent>
           </Card>
@@ -193,48 +190,48 @@ export default function ConnectAiPage() {
           <Card className="border border-slate-200/50 dark:border-white/[0.04]">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Plus className="h-4 w-4" /> {cT("create.title", "Create integration token")}
+                <Plus className="h-4 w-4" /> {t("connectAi.create.title", { defaultValue: "Create integration token" })}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-4">
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 <div className="space-y-2">
                   <Label htmlFor="ai-name" className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5]">
-                    {cT("create.nameLabel", "Integration name")}
+                    {t("connectAi.create.nameLabel", { defaultValue: "Integration name" })}
                   </Label>
                   <Input
                     id="ai-name"
-                    placeholder={cT("create.namePlaceholder", "e.g. My coding assistant")}
+                    placeholder={t("connectAi.create.namePlaceholder", { defaultValue: "e.g. My coding assistant" })}
                     value={tokenName}
                     onChange={(e) => setTokenName(e.target.value)}
                     className="text-sm"
                   />
                   <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                    {cT("create.nameHint", "A name to help you identify this integration later.")}
+                    {t("connectAi.create.nameHint", { defaultValue: "A name to help you identify this integration later." })}
                   </p>
                 </div>
                 <div className="space-y-2">
                   <Label htmlFor="ai-expiry" className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5]">
-                    {cT("create.expiryLabel", "Expires after (days)")}
+                    {t("connectAi.create.expiryLabel", { defaultValue: "Expires after (days)" })}
                   </Label>
                   <Input
                     id="ai-expiry"
                     type="number"
                     min={1}
-                    placeholder={cT("create.expiryPlaceholder", "e.g. 30")}
+                    placeholder={t("connectAi.create.expiryPlaceholder", { defaultValue: "e.g. 30" })}
                     value={expiresInDays}
                     onChange={(e) => setExpiresInDays(e.target.value)}
                     className="text-sm"
                   />
                   <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                    {cT("create.expiryHint", "Leave blank for no expiry.")}
+                    {t("connectAi.create.expiryHint", { defaultValue: "Leave blank for no expiry." })}
                   </p>
                 </div>
               </div>
               <div className="space-y-2">
                 <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5] flex items-center gap-2 cursor-pointer select-none" onClick={() => setShowScopes(!showScopes)}>
                   <ShieldAlert className={`h-4 w-4 ${showScopes ? "text-[#0b57d0]" : "text-[#666]"}`} />
-                  {cT("create.scopesLabel", "Permission scopes")}
+                  {t("connectAi.create.scopesLabel", { defaultValue: "Permission scopes" })}
                   <span className="ml-auto text-xs font-semibold">{scopes.length} selected</span>
                 </Label>
                 {showScopes && (
@@ -259,7 +256,7 @@ export default function ConnectAiPage() {
                   </div>
                 )}
                 <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                  {cT("create.scopesHint", "Choose what this integration may do. Least privilege by default.")}
+                  {t("connectAi.create.scopesHint", { defaultValue: "Choose what this integration may do. Least privilege by default." })}
                 </p>
               </div>
               <div className="flex items-center gap-3 pt-2">
@@ -270,11 +267,11 @@ export default function ConnectAiPage() {
                 >
                   {creating ? (
                     <>
-                      <RefreshCw className="h-4 w-4 animate-spin" /> {cT("create.creating", "Creating…")}
+                      <RefreshCw className="h-4 w-4 animate-spin" /> {t("connectAi.create.creating", { defaultValue: "Creating…" })}
                     </>
                   ) : (
                     <>
-                      <Lock className="h-4 w-4" /> {cT("create.createButton", "Create token")}
+                      <Lock className="h-4 w-4" /> {t("connectAi.create.createButton", { defaultValue: "Create token" })}
                     </>
                   )}
                 </Button>
@@ -287,10 +284,10 @@ export default function ConnectAiPage() {
             <Card className="border border-[#0b57d0]/30 dark:border-[#a8c7fa]/30 bg-[#eff6ff]/50 dark:bg-[#0b2440]/40">
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-semibold text-[#0b57d0] dark:text-[#a8c7fa]">
-                  {cT("create.copy", "Copy token")}
+                  {t("connectAi.create.copy", { defaultValue: "Copy token" })}
                 </CardTitle>
                 <CardDescription className="text-xs text-[#666] dark:text-[#9ca3af]">
-                  {cT("oneTime", "The raw token is shown only once.")}
+                  {t("connectAi.oneTime", { defaultValue: "The raw token is shown only once." })}
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-0">
@@ -305,14 +302,14 @@ export default function ConnectAiPage() {
                     variant="outline"
                     onClick={() => {
                       navigator.clipboard.writeText(createdRawToken);
-                      toast.success(cT("create.copied", "Copied!"));
+                      toast.success(t("connectAi.create.copied", { defaultValue: "Copied!" }));
                     }}
                   >
-                    <Copy className="h-4 w-4" /> {cT("create.copy", "Copy")}
+                    <Copy className="h-4 w-4" /> {t("connectAi.create.copy", { defaultValue: "Copy" })}
                   </Button>
                 </div>
                 <Button variant="outline" size="sm" onClick={() => setShowRaw(false)}>
-                  <LogOut className="h-4 w-4" /> {cT("create.done", "Done")}
+                  <LogOut className="h-4 w-4" /> {t("connectAi.create.done", { defaultValue: "Done" })}
                 </Button>
               </CardContent>
             </Card>
@@ -324,11 +321,11 @@ export default function ConnectAiPage() {
           <Card className="border border-slate-200/50 dark:border-white/[0.04]">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="text-sm font-semibold">
-                {tokens.length === 0 ? cT("list.empty", "No AI integrations yet.") : cT("list.list", "Integrations")}
+                {tokens.length === 0 ? t("connectAi.list.empty", { defaultValue: "No AI integrations yet." }) : t("connectAi.list.list", { defaultValue: "Integrations" })}
               </CardTitle>
               {tokens.length > 0 && (
                 <Button size="sm" variant="outline" onClick={handleRevokeAll} disabled={creating}>
-                  <Trash2 className="h-4 w-4" /> {cT("list.revokeAll", "Revoke all")}
+                  <Trash2 className="h-4 w-4" /> {t("connectAi.list.revokeAll", { defaultValue: "Revoke all" })}
                 </Button>
               )}
             </CardHeader>
@@ -337,7 +334,7 @@ export default function ConnectAiPage() {
                 <div className="p-8 text-center">
                   <Lock className="h-10 w-10 mx-auto text-[#c4c7c5] dark:text-[#6b7280]" />
                   <p className="text-sm text-[#444746] dark:text-[#c4c7c5] mt-3">
-                    {cT("list.emptyDescription", "Create your first integration token to connect an AI client or agent.")}
+                    {t("connectAi.list.emptyDescription", { defaultValue: "Create your first integration token to connect an AI client or agent." })}
                   </p>
                 </div>
               ) : (
@@ -346,19 +343,19 @@ export default function ConnectAiPage() {
                     <thead>
                       <tr className="border-b border-slate-200/50 dark:border-white/[0.04]">
                         <th className="text-left pb-2 text-xs font-semibold text-[#666] dark:text-[#9ca3af]">
-                          {cT("list.name", "Name")}
+                          {t("connectAi.list.name", { defaultValue: "Name" })}
                         </th>
                         <th className="text-left pb-2 text-xs font-semibold text-[#666] dark:text-[#9ca3af]">
-                          {cT("list.scopes", "Scopes")}
+                          {t("connectAi.list.scopes", { defaultValue: "Scopes" })}
                         </th>
                         <th className="text-left pb-2 text-xs font-semibold text-[#666] dark:text-[#9ca3af]">
-                          {cT("list.status", "Status")}
+                          {t("connectAi.list.status", { defaultValue: "Status" })}
                         </th>
                         <th className="text-right pb-2 text-xs font-semibold text-[#666] dark:text-[#9ca3af]">
-                          {cT("list.created", "Created")}
+                          {t("connectAi.list.created", { defaultValue: "Created" })}
                         </th>
                         <th className="text-right pb-2 text-xs font-semibold text-[#666] dark:text-[#9ca3af]">
-                          {cT("list.lastUsed", "Last used")}
+                          {t("connectAi.list.lastUsed", { defaultValue: "Last used" })}
                         </th>
                         <th className="text-right pb-2 w-24 text-xs font-semibold text-[#666] dark:text-[#9ca3af]"></th>
                       </tr>
@@ -372,7 +369,7 @@ export default function ConnectAiPage() {
                           </td>
                           <td className="py-3">
                             {token.scopes.length === 0 ? (
-                              <span className="text-[#9ca3af] text-xs italic">{cT("list.noScopes", "No scopes")}</span>
+                              <span className="text-[#9ca3af] text-xs italic">{t("connectAi.list.noScopes", { defaultValue: "No scopes" })}</span>
                             ) : (
                               <div className="flex flex-wrap gap-1">
                                 {token.scopes.map((s) => (
@@ -403,7 +400,7 @@ export default function ConnectAiPage() {
                                 revokeToken(token.id);
                               }}
                             >
-                              <Trash2 className="h-3.5 w-3.5" /> {cT("list.revoke", "Revoke")}
+                              <Trash2 className="h-3.5 w-3.5" /> {t("connectAi.list.revoke", { defaultValue: "Revoke" })}
                             </Button>
                           </td>
                         </tr>
@@ -419,13 +416,13 @@ export default function ConnectAiPage() {
           <Card className="border border-slate-200/50 dark:border-white/[0.04]">
             <CardHeader>
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Activity className="h-4 w-4" /> {cT("activity.title", "Activity log")}
+                <Activity className="h-4 w-4" /> {t("connectAi.activity.title", { defaultValue: "Activity log" })}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               {activity.length === 0 ? (
                 <p className="text-sm text-[#666] dark:text-[#9ca3af]">
-                  {cT("activity.empty", "No activity yet.")}
+                  {t("connectAi.activity.empty", { defaultValue: "No activity yet." })}
                 </p>
               ) : (
                 activity.slice(0, 50).map((entry) => (
@@ -436,10 +433,10 @@ export default function ConnectAiPage() {
                     <div className="flex-1">
                       <div className="text-sm text-[#1f1f1f] dark:text-[#e3e3e3]">{entry.tokenName} — {entry.operation}</div>
                       <div className="text-xs text-[#666] dark:text-[#9ca3af] mt-0.5">
-                        {entry.scope} • {entry.path ?? cT("activity.empty", "")}
+                        {entry.scope} • {entry.path ?? t("connectAi.activity.empty", { defaultValue: "" })}
                         {" "}
                         <span className={cn("ml-1 text-[10px] font-bold rounded", entry.success ? "text-[#1f6b33] bg-[#e7f3ea]/50" : "text-[#9b1c1c] bg-[#f4edee]/50")}>
-                          {entry.success ? cT("activity.success", "Success") : cT("activity.failure", "Failed")}
+                          {entry.success ? t("connectAi.activity.success", { defaultValue: "Success" }) : t("connectAi.activity.failure", { defaultValue: "Failed" })}
                         </span>
                       </div>
                     </div>
@@ -458,18 +455,18 @@ export default function ConnectAiPage() {
           <Card className="border border-slate-200/50 dark:border-white/[0.04]">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Terminal className="h-4 w-4" /> {cT("mcp.title", "Model Context Protocol (MCP)")}
+                <Terminal className="h-4 w-4" /> {t("connectAi.mcp.title", { defaultValue: "Model Context Protocol (MCP)" })}
               </CardTitle>
               <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${mcpServerRunning ? "bg-[#e7f3ea] text-[#1f6b33] border-[#e7f3ea]" : "bg-[#f4edee] text-[#7a1f2d] border-[#f4edee]"}`}>
-                {mcpServerRunning ? cT("list.active", "Active") : cT("list.revoked", "Stopped")}
+                {mcpServerRunning ? t("connectAi.list.active", { defaultValue: "Active" }) : t("connectAi.list.revoked", { defaultValue: "Stopped" })}
               </span>
             </CardHeader>
             <CardContent className="pt-0 space-y-3">
               <p className="text-sm text-[#444746] dark:text-[#c4c7c5]">
-                {cT("mcp.description", "Connect compatible AI clients to TeleDrive over a local stdio bridge.")}
+                {t("connectAi.mcp.description", { defaultValue: "Connect compatible AI clients to TeleDrive over a local stdio bridge." })}
               </p>
               <p className="text-sm text-[#444746] dark:text-[#c4c7c5]">
-                {cT("mcp.localOnly", "Local-only bridge. TeleDrive must be running on this device.")}
+                {t("connectAi.mcp.localOnly", { defaultValue: "Local-only bridge. TeleDrive must be running on this device." })}
               </p>
               <div className="bg-background border rounded p-3 text-xs font-mono text-[#444746] dark:text-[#c4c7c5] overflow-x-auto">
                 {`{
@@ -481,15 +478,15 @@ export default function ConnectAiPage() {
   }
 }`}
               </div>
-              <p className="text-xs text-[#666] dark:text-[#9ca3af]">{cT("mcp.configExample", "Example MCP client configuration")}</p>
+              <p className="text-xs text-[#666] dark:text-[#9ca3af]">{t("connectAi.mcp.configExample", { defaultValue: "Example MCP client configuration" })}</p>
               <div className="flex items-center gap-2">
                 {mcpServerRunning ? (
                   <Button size="sm" variant="outline" onClick={handleStopMcp} disabled={startingMcp}>
-                    {startingMcp ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {cT("mcp.stop", "Stop MCP server")}
+                    {startingMcp ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {t("connectAi.mcp.stop", { defaultValue: "Stop MCP server" })}
                   </Button>
                 ) : (
                   <Button size="sm" onClick={handleStartMcp} disabled={startingMcp}>
-                    {startingMcp ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {cT("mcp.start", "Start MCP server")}
+                    {startingMcp ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {t("connectAi.mcp.start", { defaultValue: "Start MCP server" })}
                   </Button>
                 )}
               </div>
@@ -500,15 +497,15 @@ export default function ConnectAiPage() {
           <Card className="border border-slate-200/50 dark:border-white/[0.04]">
             <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
               <CardTitle className="flex items-center gap-2 text-sm font-semibold">
-                <Globe className="h-4 w-4" /> {cT("rest.title", "REST API")}
+                <Globe className="h-4 w-4" /> {t("connectAi.rest.title", { defaultValue: "REST API" })}
               </CardTitle>
               <span className={`px-2 py-0.5 rounded text-[10px] font-semibold border ${restServerRunning ? "bg-[#e7f3ea] text-[#1f6b33] border-[#e7f3ea]" : "bg-[#f4edee] text-[#7a1f2d] border-[#f4edee]"}`}>
-                {restServerRunning ? cT("list.active", "Active") : cT("list.revoked", "Stopped")}
+                {restServerRunning ? t("connectAi.list.active", { defaultValue: "Active" }) : t("connectAi.list.revoked", { defaultValue: "Stopped" })}
               </span>
             </CardHeader>
             <CardContent className="pt-0 space-y-3">
               <p className="text-sm text-[#444746] dark:text-[#c4c7c5]">
-                {cT("rest.description", "Authenticated HTTP API for agents and custom integrations.")}
+                {t("connectAi.rest.description", { defaultValue: "Authenticated HTTP API for agents and custom integrations." })}
               </p>
               {restServerUrl && (
                 <div className="bg-background border rounded p-3 text-xs font-mono text-[#444746] dark:text-[#c4c7c5] overflow-x-auto">
@@ -516,17 +513,17 @@ export default function ConnectAiPage() {
                 </div>
               )}
               <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                {cT("rest.authHeader", "Authorization header")}: Bearer &lt;access token&gt;
+                {t("connectAi.rest.authHeader", { defaultValue: "Authorization header" })}: Bearer &lt;access token&gt;
               </p>
-              <p className="text-xs text-[#666] dark:text-[#9ca3af]">{cT("rest.rateLimit", "Requests are rate-limited per token.")}</p>
+              <p className="text-xs text-[#666] dark:text-[#9ca3af]">{t("connectAi.rest.rateLimit", { defaultValue: "Requests are rate-limited per token." })}</p>
               <div className="flex items-center gap-2">
                 {restServerRunning ? (
                   <Button size="sm" variant="outline" onClick={handleStopRest} disabled={startingRest}>
-                    {startingRest ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {cT("rest.stop", "Stop REST server")}
+                    {startingRest ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {t("connectAi.rest.stop", { defaultValue: "Stop REST server" })}
                   </Button>
                 ) : (
                   <Button size="sm" onClick={handleStartRest} disabled={startingRest}>
-                    {startingRest ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {cT("rest.start", "Start REST server")}
+                    {startingRest ? <Power className="h-3.5 w-3.5 animate-spin" /> : <Power className="h-3.5 w-3.5" />} {t("connectAi.rest.start", { defaultValue: "Start REST server" })}
                   </Button>
                 )}
               </div>

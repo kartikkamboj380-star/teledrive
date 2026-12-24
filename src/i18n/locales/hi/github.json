@@ -1,0 +1,32 @@
+{
+  "title": "GitHub वर्कर",
+  "description": "Hugging Face इंपोर्ट GitHub Actions पर चलते हैं। अपना रिपॉजिटरी यहाँ कनेक्ट करें। रिपॉजिटरी सीक्रेट (HF_TOKENS, Telegram) GitHub पर ही रहते हैं और कभी इस डिवाइस पर नहीं भेजे जाते।",
+  "statusTitle": "कनेक्शन",
+  "tokenSaved": "टोकन सेव है",
+  "tokenNotSaved": "कनेक्ट नहीं है",
+  "owner": "ओनर",
+  "repo": "रिपॉजिटरी",
+  "branch": "वर्कफ़्लो वाली ब्रांच",
+  "branchHint": "ब्रांच में .github/workflows/hf-import.yml होना चाहिए। मर्ज होने के बाद main उपयोग करें।",
+  "token": "GitHub टोकन",
+  "tokenKeep": "इस डिवाइस पर सेव है। बदलने के लिए नया टोकन चिपकाएँ।",
+  "tokenHelp": "GitHub → Settings → Developer settings → Personal access tokens में fine-grained टोकन बनाएँ। इसे केवल इस रिपॉजिटरी तक सीमित करें: Actions: Read and write, Contents: Read and write, Metadata: Read.",
+  "showToken": "टोकन दिखाएँ",
+  "hideToken": "टोकन छिपाएँ",
+  "saveVerify": "सेव करें और जाँचें",
+  "verify": "कनेक्शन जाँचें",
+  "disconnect": "टोकन हटाएँ",
+  "savedOk": "कनेक्ट हो गया। वर्कर इस रिपॉजिटरी पर जॉब शुरू कर सकता है।",
+  "disconnected": "इस डिवाइस से GitHub टोकन हटा दिया गया।",
+  "checksTitle": "कनेक्शन जाँच",
+  "check": {
+    "ok": "ठीक",
+    "fail": "समस्या",
+    "info": "जानकारी"
+  },
+  "secretsNote": "यह डिवाइस केवल वह GitHub टोकन सेव करता है जो आप चिपकाते हैं, ऐप के सुरक्षित वॉल्ट में। HF_TOKENS, TELEGRAM_SESSION_STRING, TELEGRAM_API_ID और TELEGRAM_API_HASH GitHub रिपॉजिटरी सीक्रेट हैं और इस डिवाइस को कभी दिखाए या भेजे नहीं जाते।",
+  "errors": {
+    "tokenMissing": "पहले GitHub टोकन चिपकाएँ।",
+    "network": "GitHub से संपर्क नहीं हो सका। इंटरनेट कनेक्शन जाँचें और फिर कोशिश करें।"
+  }
+}

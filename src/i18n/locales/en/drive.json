@@ -4,7 +4,8 @@
     "close": "Close"
   },
   "splash": {
-    "connecting": "Connecting to Telegram..."
+    "connecting": "Connecting to Telegram...",
+    "restoringSession": "Restoring session..."
   },
   "nav": {
     "myDrive": "My Drive",
@@ -21,7 +22,8 @@
     "searchPlaceholder": "Search in Drive",
     "switchToLight": "Switch to Light Theme",
     "switchToDark": "Switch to Dark Theme",
-    "settings": "Settings"
+    "settings": "Settings",
+    "lock": "Lock TeleDrive"
   },
   "indexQueue": {
     "saveFailedTitle": "Index save failed — click to retry",
@@ -159,6 +161,7 @@
     "androidAllow": "Allow",
     "batchActive": "Uploading {{done}}/{{total}} ({{percent}}%)",
     "uploadsBatchHeader": "Uploads ({{done}}/{{total}})",
-    "moreItems": "+{{count}} more items in queue"
+    "moreItems": "+{{count}} more items in queue",
+    "panelLabel": "File transfers"
   }
 }

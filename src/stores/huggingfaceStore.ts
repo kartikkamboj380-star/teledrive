@@ -3,9 +3,9 @@ import { logger } from "@/lib/logger";
 import i18n from "@/i18n";
 import {
   describeRemoteError,
-  loadRemoteConfig,
   newJobId,
   readJobStatus,
+  requireRemoteConfig,
   submitRemoteJob,
   writeControl,
   type RemoteConfig,
@@ -67,12 +67,18 @@ export interface HuggingFaceState {
   /** Last submitted request, re-sent on resume (same job id = checkpoint reuse). */
   lastRequest: { mode: JobMode; sourceUrl: string } | null;
   busy: boolean;
+  /** Repository paths the user chose to import (repo mode). */
+  selected: string[];
   pollTimer: ReturnType<typeof setInterval> | null;
   pollStartedAt: number;
 
   setSource: (source: HfSource) => void;
   setUrl: (url: string) => void;
   detect: () => Promise<void>;
+  toggleFile: (path: string) => void;
+  toggleFolder: (folderPath: string) => void;
+  selectAll: () => void;
+  selectNone: () => void;
   startImport: () => Promise<void>;
   pauseImport: () => Promise<void>;
   resumeImport: () => Promise<void>;
@@ -82,21 +88,11 @@ export interface HuggingFaceState {
   reset: () => void;
 }
 
-let cachedConfig: RemoteConfig | null = null;
-
-async function config(): Promise<RemoteConfig> {
-  if (!cachedConfig) cachedConfig = await loadRemoteConfig();
-  if (!cachedConfig) {
-    throw new Error(
-      "GitHub is not configured. Connect GitHub (token, owner and repository) in Settings before using the Hugging Face Zone."
-    );
-  }
-  return cachedConfig;
-}
+/** Read per action so a change in Settings applies immediately. */
+const config = (): Promise<RemoteConfig> => requireRemoteConfig();
 
 function t(key: string, fallback: string): string {
-  const v = i18n.t(key as any) as unknown as string;
-  return v && v !== key ? v : fallback;
+  return i18n.t(key, { defaultValue: fallback }) as unknown as string;
 }
 
 function accessOf(job: JobStatus): HfRepoCard["accessState"] {
@@ -218,8 +214,26 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => {
     jobId: null,
     lastRequest: null,
     busy: false,
+    selected: [],
     pollTimer: null,
     pollStartedAt: 0,
+
+    toggleFile: (path) =>
+      set((st) => ({
+        selected: st.selected.includes(path) ? st.selected.filter((p) => p !== path) : [...st.selected, path],
+      })),
+
+    toggleFolder: (folderPath) =>
+      set((st) => {
+        const prefix = folderPath + "/";
+        const inFolder = st.tree.filter((n) => n.path.startsWith(prefix)).map((n) => n.path);
+        const allOn = inFolder.length > 0 && inFolder.every((p) => st.selected.includes(p));
+        const rest = st.selected.filter((p) => !inFolder.includes(p));
+        return { selected: allOn ? rest : [...rest, ...inFolder] };
+      }),
+
+    selectAll: () => set((st) => ({ selected: st.tree.map((n) => n.path) })),
+    selectNone: () => set({ selected: [] }),
 
     setSource: (source) => {
       get().reset();
@@ -241,6 +255,7 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => {
         card: null,
         directCard: null,
         tree: [],
+        selected: [],
         job: null,
         jobId,
         lastRequest: { mode, sourceUrl: trimmed },
@@ -261,6 +276,7 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => {
               set({
                 card: cardFromJob(job),
                 tree: treeFromJob(job),
+                selected: treeFromJob(job).map((n) => n.path),
                 status: "summary",
                 busy: false,
               });
@@ -286,15 +302,25 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => {
     },
 
     startImport: async () => {
-      const { source, url } = get();
+      const { source, url, card, selected } = get();
       const trimmed = url.trim();
       if (!trimmed) return;
-      const mode: JobMode = source === "repo" ? "import-repo" : "import-direct";
+      const isRepo = source === "repo";
+      if (isRepo && selected.length === 0) {
+        set({ error: t("huggingface:errors.noneSelected", "Select at least one file to import.") });
+        return;
+      }
+      const mode: JobMode = isRepo ? "import-repo" : "import-direct";
       const jobId = newJobId();
       pollGeneration++;
       set({ status: "importing", error: null, job: null, jobId, lastRequest: { mode, sourceUrl: trimmed }, busy: true });
       try {
-        await launch(mode, trimmed, jobId);
+        const cfg = await config();
+        await submitRemoteJob(
+          cfg,
+          { mode, jobId, sourceUrl: trimmed, destinationFolder: "/Hugging Face", hfTokenIndex: 0 },
+          isRepo && card?.sha ? { commitSha: card.sha, paths: selected } : isRepo ? { paths: selected } : undefined
+        );
       } catch (err) {
         set({ status: "error", error: describeRemoteError(err), busy: false });
         return;
@@ -322,6 +348,7 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => {
       try {
         const cfg = await config();
         await writeControl(cfg, jobId, "resume");
+        // The selection file for this job id is already on the jobs branch.
         await submitRemoteJob(cfg, {
           mode: lastRequest.mode,
           jobId,
@@ -373,6 +400,7 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => {
         card: null,
         directCard: null,
         tree: [],
+        selected: [],
         job: null,
         jobId: null,
         lastRequest: null,

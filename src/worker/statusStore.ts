@@ -12,12 +12,24 @@
 import { execFileSync } from "node:child_process";
 import * as fs from "node:fs";
 import * as path from "node:path";
-import { JOBS_STATUS_DIR, JOBS_CONTROL_DIR, controlPath, statusPath, type JobControl, type JobStatus } from "../lib/hf/jobTypes";
+import {
+  JOBS_STATUS_DIR,
+  JOBS_CONTROL_DIR,
+  JOBS_REQUEST_DIR,
+  controlPath,
+  requestPath,
+  statusPath,
+  type JobControl,
+  type JobSelection,
+  type JobStatus,
+} from "../lib/hf/jobTypes";
 
 export interface StatusStore {
   read(jobId: string): Promise<JobStatus | null>;
   write(status: JobStatus): Promise<void>;
   readControl(jobId: string): Promise<JobControl | null>;
+  /** Files chosen in the app (and the pinned commit); null when the whole repo is imported. */
+  readSelection(jobId: string): Promise<JobSelection | null>;
 }
 
 function git(dir: string, args: string[]): string {
@@ -35,6 +47,7 @@ export class GitStatusStore implements StatusStore {
   constructor(private readonly dir: string, private readonly log: (m: string) => void = () => {}) {
     fs.mkdirSync(path.join(dir, JOBS_STATUS_DIR), { recursive: true });
     fs.mkdirSync(path.join(dir, JOBS_CONTROL_DIR), { recursive: true });
+    fs.mkdirSync(path.join(dir, JOBS_REQUEST_DIR), { recursive: true });
   }
 
   async read(jobId: string): Promise<JobStatus | null> {
@@ -56,6 +69,17 @@ export class GitStatusStore implements StatusStore {
     } catch {
       return null;
     }
+  }
+
+  async readSelection(jobId: string): Promise<JobSelection | null> {
+    try {
+      git(this.dir, ["pull", "--rebase", "--autostash", "--quiet", "origin", "teledrive-jobs"]);
+    } catch (err) {
+      this.log(`selection pull failed (continuing with local copy): ${String((err as Error).message).slice(0, 200)}`);
+    }
+    const file = safeJoin(this.dir, requestPath(jobId));
+    if (!fs.existsSync(file)) return null;
+    return JSON.parse(fs.readFileSync(file, "utf8")) as JobSelection;
   }
 
   async write(status: JobStatus): Promise<void> {
@@ -91,5 +115,9 @@ export class MemoryStatusStore implements StatusStore {
   }
   async readControl(jobId: string) {
     return this.controls.get(jobId) ?? null;
+  }
+  selections = new Map<string, JobSelection>();
+  async readSelection(jobId: string) {
+    return this.selections.get(jobId) ?? null;
   }
 }

@@ -1,9 +1,9 @@
 import { useState } from "react";
 import { logger } from "@/lib/logger";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import { toast } from "sonner";
-import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Info, Shield, Languages, Lock, SlidersHorizontal, Globe } from "lucide-react";
+import { ArrowLeft, ChevronRight, Smartphone, Eye, HardDrive, Info, Shield, Languages, Lock, SlidersHorizontal, Globe, GitBranch } from "lucide-react";
 import { useViewportLayout } from "@/hooks/useIsMobile";
 import { isProxySupported } from "@/lib/telegram/proxy";
 import { Button } from "@/components/ui/button";
@@ -24,9 +24,11 @@ import StorageSection from "@/components/settings/StorageSection";
 import BackupSection from "@/components/settings/BackupSection";
 import SecuritySection from "@/components/settings/SecuritySection";
 import AboutSection from "@/components/settings/AboutSection";
+import GitHubWorkerSection from "@/components/settings/GitHubWorkerSection";
 import RecoveryDialog from "@/components/settings/RecoveryDialog";
 
-type SectionType = "account" | "backup" | "security" | "general" | "network" | "appearance" | "language" | "storage" | "about";
+type SectionType = "account" | "backup" | "security" | "general" | "network" | "github" | "appearance" | "language" | "storage" | "about";
+const SECTION_IDS: SectionType[] = ["account", "backup", "security", "general", "network", "github", "appearance", "language", "storage", "about"];
 
 export default function SettingsPage() {
   const { t } = useTranslation("settings");
@@ -35,7 +37,11 @@ export default function SettingsPage() {
   const rowHeightClass = isMobile || isTouchInput ? "h-12 md:h-11" : "h-12 md:h-10";
 
   // Default active section is Telegram Account
-  const [activeSection, setActiveSection] = useState<SectionType>("account");
+  const [searchParams] = useSearchParams();
+  const requested = searchParams.get("section") as SectionType | null;
+  const [activeSection, setActiveSection] = useState<SectionType>(
+    requested && SECTION_IDS.includes(requested) ? requested : "account"
+  );
 
   // For mobile navigation flow: nav list -> tap -> shows content screen with a back button to nav list
   const [mobileShowContent, setMobileShowContent] = useState(false);
@@ -75,6 +81,12 @@ export default function SettingsPage() {
           },
         ]
       : []),
+    {
+      id: "github" as const,
+      label: t("nav.github", "GitHub Worker"),
+      icon: GitBranch,
+      component: GitHubWorkerSection,
+    },
     {
       id: "appearance" as const,
       label: t("nav.appearance"),

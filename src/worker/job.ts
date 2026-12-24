@@ -41,6 +41,7 @@ import {
   type JobStage,
   type JobState,
   type JobStatus,
+  type JobSelection,
 } from "../lib/hf/jobTypes";
 import { transferFile, TransferError, type TelegramRequestFactory, type TransferClient, type ByteStreamSource } from "./transfer";
 import {
@@ -277,6 +278,26 @@ export async function runJob(deps: JobDeps): Promise<JobStatus> {
   }
 }
 
+/** Reads the app's selection and rejects malformed content (never trusts it blindly). */
+async function readValidSelection(
+  store: StatusStore,
+  jobId: string,
+  log?: (m: string, d?: Record<string, unknown>) => void
+): Promise<JobSelection | null> {
+  const sel = await store.readSelection(jobId).catch((err: unknown) => {
+    log?.("selection unreadable", { error: String((err as Error).message).slice(0, 200) });
+    throw err;
+  });
+  if (!sel) return null;
+  if (!Array.isArray(sel.paths) || sel.paths.some((p) => typeof p !== "string" || p.length === 0 || p.length > 1024)) {
+    throw new HfError("The selected file list is malformed.", "INVALID_URL", 400, false);
+  }
+  if (sel.commitSha !== undefined && !/^[0-9a-f]{40}$/i.test(sel.commitSha)) {
+    throw new HfError("The pinned commit is malformed.", "INVALID_URL", 400, false);
+  }
+  return { commitSha: sel.commitSha?.toLowerCase(), paths: sel.paths };
+}
+
 async function runRepoJob(ctx: Ctx): Promise<JobStatus> {
   const { deps, env, status, now, sleep, persist, fail, checkBoundary, maybePoll } = ctx;
   const parsed = parseHfUrlDetailed(env.sourceUrl);
@@ -287,6 +308,17 @@ async function runRepoJob(ctx: Ctx): Promise<JobStatus> {
   }
   const token = env.hfTokens[env.hfTokenIndex] ?? null;
   const hf = { token, fetchImpl: deps.fetchImpl, sleep, lookup: deps.lookup };
+
+  // Files chosen in the app (and the commit the user saw). Read once per run.
+  let selection: JobSelection | null;
+  try {
+    selection = await readValidSelection(deps.store, env.jobId, deps.log);
+  } catch (err) {
+    return await fail("resolving_repository", err);
+  }
+  if (selection && selection.paths.length === 0) {
+    return await fail("resolving_repository", new HfError("No files were selected.", "INVALID_URL", 400, false));
+  }
 
   // Detection runs once; later runs reuse the pinned commit from the checkpoint.
   if (!status.repo) {
@@ -312,7 +344,8 @@ async function runRepoJob(ctx: Ctx): Promise<JobStatus> {
     try {
       const info = det.info ?? (await getRepositoryInfo({ ...ref, type: det.type }, hf));
       let commitSha: string;
-      if (ref.revision && /^[0-9a-f]{40}$/i.test(ref.revision)) commitSha = ref.revision.toLowerCase();
+      if (selection?.commitSha) commitSha = selection.commitSha;
+      else if (ref.revision && /^[0-9a-f]{40}$/i.test(ref.revision)) commitSha = ref.revision.toLowerCase();
       else if (ref.revision) commitSha = await resolveRevision({ ...ref, type: det.type }, ref.revision, hf);
       else {
         if (!info.sha) throw new HfError("The Hub did not report a commit for the default revision.", "BAD_RESPONSE", 200, false);
@@ -321,7 +354,7 @@ async function runRepoJob(ctx: Ctx): Promise<JobStatus> {
       status.repo = {
         type: det.type,
         id: info.id,
-        requestedRevision: ref.revision ?? "(default branch)",
+        requestedRevision: selection?.commitSha ? `commit ${selection.commitSha}` : ref.revision ?? "(default branch)",
         commitSha,
         private: info.private,
         gated: info.gated,
@@ -347,6 +380,28 @@ async function runRepoJob(ctx: Ctx): Promise<JobStatus> {
   }
 
   let files = entries.filter((e) => e.type === "file");
+  if (selection) {
+    // Only the chosen files. A chosen path that is missing at the pinned commit is
+    // recorded as a failed file, so the job can never report success for it.
+    const want = new Set(selection.paths.map((p) => sanitizeRepoPath(p)));
+    const present = new Set(files.map((f) => f.path));
+    const missing = [...want].filter((p) => !present.has(p));
+    files = files.filter((f) => want.has(f.path));
+    for (const p of missing) {
+      status.files.push({
+        path: p,
+        size: 0,
+        state: "failed",
+        telegramMessageIds: [],
+        segmentCount: 0,
+        uploadedBytes: 0,
+        attempts: 0,
+        error: "Selected file is not in the repository at the pinned commit.",
+        updatedAt: now(),
+      });
+    }
+    status.warnings.push(`Import limited to ${want.size} selected file(s) at commit ${repo.commitSha.slice(0, 12)}.`);
+  }
   if (env.scope === "path" && ref.subPath) {
     const prefix = sanitizeRepoPath(ref.subPath);
     files = files.filter((f) => f.path === prefix || f.path.startsWith(prefix + "/"));
@@ -356,7 +411,7 @@ async function runRepoJob(ctx: Ctx): Promise<JobStatus> {
   }
   status.emptyDirectories = emptyDirectories(entries);
   status.totalBytes = files.reduce((n, f) => n + (f.lfsSize ?? f.size), 0);
-  status.totalFiles = files.length;
+  status.totalFiles = files.length + (selection ? status.files.filter((f) => f.state === "failed").length : 0);
   const known = new Set(status.files.map((f) => f.path));
   for (const f of files) {
     if (known.has(f.path)) continue;

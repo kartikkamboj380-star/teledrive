@@ -1,30 +1,40 @@
 /**
  * Phone-side controller for remote Hugging Face / direct-URL jobs.
  *
- * The phone NEVER contacts Hugging Face or the download host, and never
- * receives file bytes. It only:
- *   1. dispatches the GitHub Actions workflow `hf-import.yml` (inputs contain
- *      no secrets: mode, job id, source URL, token index, channel id, folder);
- *   2. reads the small job status JSON from the `teledrive-jobs` branch;
- *   3. writes small control files (pause / resume / cancel) to that branch.
+ * The phone NEVER contacts Hugging Face or a download host and never receives
+ * file bytes. It only:
+ *   1. writes a small selection file (chosen paths + pinned commit) to the
+ *      `teledrive-jobs` branch, then dispatches the workflow `hf-import.yml`;
+ *   2. reads the small job status JSON from that branch;
+ *   3. writes small control files (pause / resume / cancel).
  *
- * Secrets live only in GitHub Actions Secrets: HF_TOKENS, TELEGRAM_SESSION_STRING,
- * TELEGRAM_API_ID, TELEGRAM_API_HASH. The Telegram session is never sent from
- * the phone.
+ * Secrets stay in GitHub Actions (HF_TOKENS, TELEGRAM_SESSION_STRING,
+ * TELEGRAM_API_ID, TELEGRAM_API_HASH). The GitHub token used here is the user's
+ * own fine-grained token, stored in the app vault (see lib/github/connection).
  */
 
 import { logger } from "@/lib/logger";
 import {
   JOBS_BRANCH,
   controlPath,
+  requestPath,
+  type JobSelection,
   isValidJobId,
   statusPath,
   type JobControl,
   type JobMode,
   type JobStatus,
 } from "./jobTypes";
+import {
+  GitHubNetworkError,
+  WORKFLOW_FILE,
+  loadGitHubConnection,
+  loadSettingsView,
+} from "@/lib/github/connection";
+import { getSecret } from "@/lib/secure/vault";
+import { VAULT_KEY_PHONE, channelIdKey } from "@/lib/secure/vault";
 
-export const WORKFLOW_FILE = "hf-import.yml";
+export { WORKFLOW_FILE };
 const GITHUB_API = "https://api.github.com";
 
 export class RemoteJobError extends Error {
@@ -33,6 +43,7 @@ export class RemoteJobError extends Error {
     public readonly code:
       | "NOT_CONFIGURED"
       | "GITHUB_AUTH"
+      | "GITHUB_PERMISSION"
       | "WORKFLOW_NOT_AVAILABLE"
       | "INVALID_INPUT"
       | "GITHUB_UNAVAILABLE"
@@ -49,9 +60,9 @@ export interface RemoteConfig {
   token: string;
   owner: string;
   repo: string;
-  /** Branch the workflow file lives on (default branch once merged). */
+  /** Branch the workflow file lives on; dispatch runs from this ref. */
   ref: string;
-  /** Telegram storage channel id for this account (non-secret). */
+  /** Telegram storage channel id for this account (non-secret); empty = worker finds it. */
   channelId: string;
 }
 
@@ -63,6 +74,8 @@ export interface SubmitInput {
   hfTokenIndex?: number;
 }
 
+export type { JobSelection };
+
 /** Generate a short, URL-safe job id (idempotency key for retries). */
 export function newJobId(): string {
   const bytes = new Uint8Array(12);
@@ -71,22 +84,26 @@ export function newJobId(): string {
   return `job-${hex}`;
 }
 
-/** Load GitHub + storage configuration from the secure vault (never from the bundle). */
+/** Loads the GitHub connection plus the storage channel for the logged-in account. */
 export async function loadRemoteConfig(): Promise<RemoteConfig | null> {
-  const vault = await import("@/lib/secure/vault");
-  const token = await vault.getSecret(vault.VAULT_KEY_GITHUB_TOKEN).catch(() => null);
-  const owner = await vault.getSecret(vault.VAULT_KEY_GITHUB_OWNER).catch(() => null);
-  const repo = await vault.getSecret(vault.VAULT_KEY_GITHUB_REPO).catch(() => null);
-  const phone = await vault.getSecret(vault.VAULT_KEY_PHONE).catch(() => null);
-  const channelId = phone ? await vault.getSecret(vault.channelIdKey(phone)).catch(() => null) : null;
-  if (!token || !owner || !repo) return null;
-  return {
-    token,
-    owner,
-    repo,
-    ref: (await vault.getSecret("github_ref").catch(() => null)) || "main",
-    channelId: channelId ?? "",
-  };
+  const conn = await loadGitHubConnection();
+  if (!conn) return null;
+  const phone = await getSecret(VAULT_KEY_PHONE).catch(() => null);
+  const channelId = phone ? await getSecret(channelIdKey(phone)).catch(() => null) : null;
+  return { ...conn, channelId: channelId ?? "" };
+}
+
+/** Same as loadRemoteConfig, but explains what is missing instead of returning null. */
+export async function requireRemoteConfig(): Promise<RemoteConfig> {
+  const cfg = await loadRemoteConfig();
+  if (cfg) return cfg;
+  const view = await loadSettingsView();
+  throw new RemoteJobError(
+    view.hasToken
+      ? "GitHub is not fully configured. Open Settings → GitHub Worker and check owner and repository."
+      : "GitHub is not connected. Open Settings → GitHub Worker, paste a GitHub token with Actions and Contents access, and tap Save & verify.",
+    "NOT_CONFIGURED"
+  );
 }
 
 function ghHeaders(token: string): Record<string, string> {
@@ -102,20 +119,48 @@ async function ghFetch(url: string, init: RequestInit, token: string): Promise<R
     return await fetch(url, { ...init, headers: { ...ghHeaders(token), ...(init.headers ?? {}) } });
   } catch (err) {
     throw new RemoteJobError(
-      `Could not reach GitHub (${err instanceof Error ? err.message : String(err)}). The job was NOT started.`,
+      `Could not reach GitHub (${err instanceof GitHubNetworkError || err instanceof Error ? err.message : String(err)}). The job was NOT started.`,
       "NETWORK"
     );
   }
 }
 
-/**
- * Dispatch the remote worker. Success here means GitHub accepted the request;
- * the worker's own status appears later on the jobs branch.
- */
-export async function submitRemoteJob(cfg: RemoteConfig, input: SubmitInput): Promise<void> {
-  if (!isValidJobId(input.jobId)) throw new RemoteJobError("Invalid job id.", "INVALID_INPUT");
+function repoUrl(cfg: RemoteConfig, suffix: string): string {
+  return `${GITHUB_API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}${suffix}`;
+}
+
+/** Writes a small JSON file to the jobs branch (create or update). */
+async function putJsonFile(cfg: RemoteConfig, path: string, payload: unknown, message: string): Promise<void> {
+  const base = repoUrl(cfg, `/contents/${path}`);
+  const current = await ghFetch(`${base}?ref=${JOBS_BRANCH}`, { method: "GET" }, cfg.token);
+  let sha: string | undefined;
+  if (current.ok) sha = ((await current.json()) as { sha?: string }).sha;
+  const content = btoa(unescape(encodeURIComponent(JSON.stringify(payload, null, 1) + "\n")));
   const res = await ghFetch(
-    `${GITHUB_API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/actions/workflows/${WORKFLOW_FILE}/dispatches`,
+    base,
+    {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ message, content, branch: JOBS_BRANCH, ...(sha ? { sha } : {}) }),
+    },
+    cfg.token
+  );
+  if (!res.ok) {
+    throw new RemoteJobError(`Could not write ${path} to ${JOBS_BRANCH} (HTTP ${res.status}).`, "GITHUB_UNAVAILABLE", res.status);
+  }
+}
+
+/**
+ * Stores the chosen files for a job, then dispatches it. The worker reads the
+ * selection from the jobs branch, so the dispatch input stays small.
+ */
+export async function submitRemoteJob(cfg: RemoteConfig, input: SubmitInput, selection?: JobSelection): Promise<void> {
+  if (!isValidJobId(input.jobId)) throw new RemoteJobError("Invalid job id.", "INVALID_INPUT");
+  if (selection) {
+    await putJsonFile(cfg, requestPath(input.jobId), selection, `request ${input.jobId}`);
+  }
+  const res = await ghFetch(
+    repoUrl(cfg, `/actions/workflows/${WORKFLOW_FILE}/dispatches`),
     {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -128,6 +173,8 @@ export async function submitRemoteJob(cfg: RemoteConfig, input: SubmitInput): Pr
           hf_token_index: String(input.hfTokenIndex ?? 0),
           telegram_channel_id: cfg.channelId,
           destination_folder: input.destinationFolder,
+          // Scope is the URL-level scope only. A file selection travels in requests/<jobId>.json.
+          import_scope: "repo",
         },
       }),
     },
@@ -135,22 +182,18 @@ export async function submitRemoteJob(cfg: RemoteConfig, input: SubmitInput): Pr
   );
   if (res.status === 204) return;
   const body = (await res.text().catch(() => "")).slice(0, 300);
-  if (res.status === 401 || res.status === 403) {
+  if (res.status === 401) {
+    throw new RemoteJobError("GitHub rejected the token (expired or wrong). Save a new token in Settings → GitHub Worker. The job was NOT started.", "GITHUB_AUTH", 401);
+  }
+  if (res.status === 403) {
+    throw new RemoteJobError("GitHub denied the request. The token needs Actions: read & write and Contents: read & write on this repository. The job was NOT started.", "GITHUB_PERMISSION", 403);
+  }
+  if (res.status === 404 || res.status === 422) {
     throw new RemoteJobError(
-      "GitHub rejected the token (needs Actions: write permission on this repository). The job was NOT started.",
-      "GITHUB_AUTH",
+      `The workflow ${WORKFLOW_FILE} cannot be dispatched from branch "${cfg.ref}". Check the branch in Settings → GitHub Worker (it must contain the workflow). ${body}`.trim(),
+      "WORKFLOW_NOT_AVAILABLE",
       res.status
     );
-  }
-  if (res.status === 404) {
-    throw new RemoteJobError(
-      `The workflow ${WORKFLOW_FILE} is not available on branch "${cfg.ref}". It must be on the default branch before the app can start jobs. The job was NOT started.`,
-      "WORKFLOW_NOT_AVAILABLE",
-      404
-    );
-  }
-  if (res.status === 422) {
-    throw new RemoteJobError(`GitHub rejected the workflow inputs: ${body}`, "INVALID_INPUT", 422);
   }
   throw new RemoteJobError(`GitHub returned HTTP ${res.status} while starting the job. ${body}`, "GITHUB_UNAVAILABLE", res.status);
 }
@@ -160,9 +203,8 @@ export async function submitRemoteJob(cfg: RemoteConfig, input: SubmitInput): Pr
  * first status yet (the job is queued on GitHub).
  */
 export async function readJobStatus(cfg: RemoteConfig, jobId: string): Promise<JobStatus | null> {
-  const url = `${GITHUB_API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${statusPath(jobId)}?ref=${JOBS_BRANCH}`;
-  // Raw media type: the JSON form of the Contents API omits files over 1 MB,
-  // which large repositories can exceed.
+  const url = repoUrl(cfg, `/contents/${statusPath(jobId)}?ref=${JOBS_BRANCH}`);
+  // Raw media type: the JSON form of the Contents API omits files over 1 MB.
   const res = await ghFetch(url, { method: "GET", headers: { Accept: "application/vnd.github.raw" } }, cfg.token);
   if (res.status === 404) return null;
   if (!res.ok) {
@@ -182,29 +224,8 @@ export async function readJobStatus(cfg: RemoteConfig, jobId: string): Promise<J
 
 /** Request pause / resume / cancel. The worker honours it at the next safe boundary. */
 export async function writeControl(cfg: RemoteConfig, jobId: string, action: JobControl["action"]): Promise<void> {
-  const base = `${GITHUB_API}/repos/${encodeURIComponent(cfg.owner)}/${encodeURIComponent(cfg.repo)}/contents/${controlPath(jobId)}`;
-  const current = await ghFetch(`${base}?ref=${JOBS_BRANCH}`, { method: "GET" }, cfg.token);
-  let sha: string | undefined;
-  if (current.ok) sha = ((await current.json()) as { sha?: string }).sha;
   const payload: JobControl = { action, requestedAt: Date.now() };
-  const content = btoa(unescape(encodeURIComponent(JSON.stringify(payload))));
-  const res = await ghFetch(
-    base,
-    {
-      method: "PUT",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        message: `control ${action} ${jobId}`,
-        content,
-        branch: JOBS_BRANCH,
-        ...(sha ? { sha } : {}),
-      }),
-    },
-    cfg.token
-  );
-  if (!res.ok) {
-    throw new RemoteJobError(`Could not send ${action} to the worker (HTTP ${res.status}).`, "GITHUB_UNAVAILABLE", res.status);
-  }
+  await putJsonFile(cfg, controlPath(jobId), payload, `control ${action} ${jobId}`);
 }
 
 export function describeRemoteError(err: unknown): string {

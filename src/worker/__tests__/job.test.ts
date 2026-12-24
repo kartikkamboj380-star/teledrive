@@ -220,6 +220,80 @@ describe("import-repo: every file, exact bytes, verified", () => {
   });
 });
 
+describe("file selection: only the chosen files are imported", () => {
+  const selFiles = (): Record<string, RepoFile> => ({
+    "README.md": { data: new TextEncoder().encode("# Demo\n") },
+    "config.json": { data: new TextEncoder().encode('{"a":1}') },
+    "weights/model-00001.safetensors": { data: randomBytes(300_000, 11), lfs: true },
+    "tokenizer/vocab.txt": { data: randomBytes(4_000, 12) },
+  });
+
+  it("imports exactly the selected paths, keeps folder structure, and pins the chosen commit", async () => {
+    const files = selFiles();
+    const hub = fakeHub({ owner: "o", name: "r", files, pageSize: 2 });
+    const store = new MemoryStatusStore();
+    store.selections.set("job-testrun-0001", { commitSha: COMMIT, paths: ["weights/model-00001.safetensors", "config.json"] });
+    const { d, tg } = deps(env({}), hub.fetchImpl, store);
+    const st = await runJob(d);
+    expect(st.state).toBe("complete");
+    expect(st.files.map((f) => f.path).sort()).toEqual(["config.json", "weights/model-00001.safetensors"]);
+    expect(st.totalFiles).toBe(2);
+    expect(st.repo?.commitSha).toBe(COMMIT);
+    // The unselected files are never fetched from Hugging Face.
+    expect(hub.calls.some((u) => u.includes("README.md") && u.includes("/resolve/"))).toBe(false);
+    expect(hub.calls.some((u) => u.includes("tokenizer/vocab.txt") && u.includes("/resolve/"))).toBe(false);
+    const rec = st.files.find((f) => f.path === "weights/model-00001.safetensors")!;
+    const joined = Buffer.concat(rec.telegramMessageIds.map((id) => Buffer.from(tg.messages.get(id)!.bytes)));
+    expect(joined.equals(Buffer.from(files["weights/model-00001.safetensors"].data))).toBe(true);
+  });
+
+  it("records a selected path that is missing from the repository as failed and the job as partial", async () => {
+    const hub = fakeHub({ owner: "o", name: "r", files: selFiles() });
+    const store = new MemoryStatusStore();
+    store.selections.set("job-testrun-0001", { commitSha: COMMIT, paths: ["config.json", "does/not-exist.bin"] });
+    const { d } = deps(env({}), hub.fetchImpl, store);
+    const st = await runJob(d);
+    expect(st.state).toBe("partial");
+    expect(st.completedFiles).toBe(1);
+    const missing = st.files.find((f) => f.path === "does/not-exist.bin");
+    expect(missing?.state).toBe("failed");
+    expect(st.failedFiles).toBeGreaterThanOrEqual(1);
+  });
+
+  it("fails the job without transferring anything when the selection is empty", async () => {
+    const hub = fakeHub({ owner: "o", name: "r", files: selFiles() });
+    const store = new MemoryStatusStore();
+    store.selections.set("job-testrun-0001", { paths: [] });
+    const { d, tg } = deps(env({}), hub.fetchImpl, store);
+    const st = await runJob(d);
+    expect(st.state).toBe("failed");
+    expect(st.error?.message).toMatch(/No files were selected/);
+    expect(tg.messages.size).toBe(0);
+  });
+
+  it("rejects a malformed selection (non-string path) before any transfer", async () => {
+    const hub = fakeHub({ owner: "o", name: "r", files: selFiles() });
+    const store = new MemoryStatusStore();
+    store.selections.set("job-testrun-0001", { paths: [42 as unknown as string] });
+    const { d, tg } = deps(env({}), hub.fetchImpl, store);
+    const st = await runJob(d);
+    expect(st.state).toBe("failed");
+    expect(st.error?.message).toMatch(/malformed/);
+    expect(tg.messages.size).toBe(0);
+  });
+
+  it("rejects a malformed pinned commit", async () => {
+    const hub = fakeHub({ owner: "o", name: "r", files: selFiles() });
+    const store = new MemoryStatusStore();
+    store.selections.set("job-testrun-0001", { commitSha: "main", paths: ["config.json"] });
+    const { d, tg } = deps(env({}), hub.fetchImpl, store);
+    const st = await runJob(d);
+    expect(st.state).toBe("failed");
+    expect(st.error?.message).toMatch(/commit is malformed/);
+    expect(tg.messages.size).toBe(0);
+  });
+});
+
 describe("direct URL import", () => {
   it("rejects a webpage that is not a file", async () => {
     const fetchImpl = (async () => new Response("<!doctype html><html></html>", { status: 200, headers: { "content-type": "text/html" } })) as unknown as typeof fetch;

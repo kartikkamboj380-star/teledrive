@@ -1,0 +1,32 @@
+{
+  "title": "GitHub Worker",
+  "description": "Hugging Face imports run on GitHub Actions. Connect your repository here. Repository secrets (HF_TOKENS, Telegram) stay on GitHub and are never sent to this device.",
+  "statusTitle": "Connection",
+  "tokenSaved": "Token saved",
+  "tokenNotSaved": "Not connected",
+  "owner": "Owner",
+  "repo": "Repository",
+  "branch": "Branch with the workflow",
+  "branchHint": "The branch must contain .github/workflows/hf-import.yml. Use main once it is merged.",
+  "token": "GitHub token",
+  "tokenKeep": "Saved on this device. Paste a new token to replace it.",
+  "tokenHelp": "Create a fine-grained token at GitHub → Settings → Developer settings → Personal access tokens. Limit it to this repository with Actions: Read and write, Contents: Read and write, Metadata: Read.",
+  "showToken": "Show token",
+  "hideToken": "Hide token",
+  "saveVerify": "Save & verify",
+  "verify": "Verify connection",
+  "disconnect": "Remove token",
+  "savedOk": "Connected. The worker can start jobs on this repository.",
+  "disconnected": "GitHub token removed from this device.",
+  "checksTitle": "Connection checks",
+  "check": {
+    "ok": "OK",
+    "fail": "Problem",
+    "info": "Info"
+  },
+  "secretsNote": "This device stores only the GitHub token you paste, in the app's secure vault. HF_TOKENS, TELEGRAM_SESSION_STRING, TELEGRAM_API_ID and TELEGRAM_API_HASH are GitHub repository secrets and are never shown or sent to this device.",
+  "errors": {
+    "tokenMissing": "Paste a GitHub token first.",
+    "network": "Could not reach GitHub. Check your internet connection and try again."
+  }
+}

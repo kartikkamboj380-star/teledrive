@@ -12,6 +12,7 @@ export const VAULT_KEY_CHANNEL_ID  = 'telegram_channel_id';
 export const VAULT_KEY_GITHUB_TOKEN  = 'github_token';
 export const VAULT_KEY_GITHUB_OWNER  = 'github_owner';
 export const VAULT_KEY_GITHUB_REPO   = 'github_repo';
+export const VAULT_KEY_GITHUB_REF    = 'github_ref';
 
 /**
  * Returns the vault key for a given phone number's storage channel.

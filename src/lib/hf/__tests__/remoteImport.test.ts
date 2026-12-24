@@ -36,8 +36,9 @@ describe("remoteImport (phone side, remote-only)", () => {
     expect(calls[0].url).toBe("https://api.github.com/repos/acme/tele/actions/workflows/hf-import.yml/dispatches");
     const body = JSON.parse(String(calls[0].init.body));
     expect(body.ref).toBe("main");
+    expect(body.inputs.import_scope).toBe("repo");
     expect(Object.keys(body.inputs).sort()).toEqual(
-      ["destination_folder", "hf_token_index", "job_id", "mode", "source_url", "telegram_channel_id"].sort()
+      ["destination_folder", "hf_token_index", "import_scope", "job_id", "mode", "source_url", "telegram_channel_id"].sort()
     );
     const raw = JSON.stringify(body);
     expect(raw).not.toContain("gh_test_token");

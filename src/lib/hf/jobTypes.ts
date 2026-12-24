@@ -6,6 +6,7 @@
 export const JOBS_BRANCH = "teledrive-jobs";
 export const JOBS_STATUS_DIR = "jobs";
 export const JOBS_CONTROL_DIR = "control";
+export const JOBS_REQUEST_DIR = "requests";
 export const JOB_SCHEMA_VERSION = 1;
 
 export type JobMode = "detect-repo" | "import-repo" | "detect-direct" | "import-direct";
@@ -143,6 +144,16 @@ export interface JobControl {
 
 export function statusPath(jobId: string): string {
   return `${JOBS_STATUS_DIR}/${jobId}.json`;
+}
+
+/** Selection written by the app before dispatch: chosen paths and pinned commit. */
+export interface JobSelection {
+  commitSha?: string;
+  paths: string[];
+}
+
+export function requestPath(jobId: string): string {
+  return `${JOBS_REQUEST_DIR}/${jobId}.json`;
 }
 
 export function controlPath(jobId: string): string {
