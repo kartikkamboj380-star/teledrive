@@ -1,9 +1,9 @@
 {
-  "mode": "detect-direct",
-  "job_id": "job-livedir3c4d5e6f",
+  "mode": "import-direct",
+  "job_id": "job-liveimp7a8b9c0d",
   "source_url": "https://huggingface.co/gpt2/resolve/main/config.json",
   "hf_token_index": "0",
-  "telegram_channel_id": "",
+  "telegram_channel_id": "-1000000000000",
   "destination_folder": "/Hugging Face",
   "import_scope": "repo"
 }
