@@ -23,6 +23,10 @@ android {
         targetSdk = 36
         versionCode = tauriProperties.getProperty("tauri.android.versionCode", "1").toInt()
         versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")
+        // Build only arm64-v8a to avoid fat multi-ABI APK
+        ndk {
+            abiFilters.add("arm64-v8a")
+        }
     }
     buildTypes {
         getByName("debug") {
@@ -33,7 +37,8 @@ android {
         }
         getByName("release") {
             manifestPlaceholders["usesCleartextTraffic"] = "false"
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             signingConfig = signingConfigs.getByName("debug")
             proguardFiles(
                 *fileTree(".") { include("**/*.pro") }
@@ -47,6 +52,11 @@ android {
     }
     buildFeatures {
         buildConfig = true
+    }
+    packaging {
+        resources {
+            excludes += "/META-INF/{LICENSE.txt,LICENSE,NOTICE}"
+        }
     }
 }
 

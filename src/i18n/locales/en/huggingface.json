@@ -1,0 +1,13 @@
+{
+  "errors": {
+    "invalidUrl": "That does not look like a Hugging Face repository URL.",
+    "notFound": "Repository not found or not accessible.",
+    "missingRevision": "The requested revision does not exist.",
+    "gated": "This repository is gated or private. A valid Hugging Face access token is required.",
+    "rateLimit": "Hugging Face rate limit reached. Try again later.",
+    "network": "Network error. Check your connection and try again.",
+    "importFailed": "Import failed. See the import report for details.",
+    "hashMismatch": "SHA-256 verification failed for a file. It was not marked complete.",
+    "unsupported": "This repository type is not supported for import."
+  }
+}
