@@ -15,6 +15,9 @@ import {
   Key,
   Eye,
   EyeOff,
+  Monitor,
+  Clock,
+  Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -26,6 +29,7 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
+import { Switch } from "@/components/ui/switch";
 import { useHuggingFaceStore } from "@/stores/huggingfaceStore";
 
 function bytesToHuman(bytes: number): string {
@@ -101,12 +105,19 @@ export default function HuggingFaceZonePage() {
     manifest,
     importJob,
     tick,
+    remoteJob,
+    remoteImportMode,
+    setRemoteImportMode,
+    startRemoteImport,
+    stopRemotePolling,
+    cancelRemoteImport: cancelRemoteImportAction,
   } = useHuggingFaceStore();
 
   const [inputUrl, setInputUrl] = useState("");
   const [inputToken, setInputToken] = useState(token ?? "");
   const [showToken, setShowToken] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set([""]));
+  const [hfTokenIndex, setHfTokenIndex] = useState(0);
 
   const cT = (key: string, fallback: string) =>
     (t(`huggingFace.${key}` as any) as string) || fallback;
@@ -118,7 +129,11 @@ export default function HuggingFaceZonePage() {
   };
 
   const handleStartImport = async () => {
-    await startImport();
+    if (remoteImportMode) {
+      await startRemoteImport(hfTokenIndex);
+    } else {
+      await startImport();
+    }
   };
 
   const typedTree = tree as { path: string; name: string; type: "file" | "tree"; size: number }[];
@@ -198,10 +213,53 @@ export default function HuggingFaceZonePage() {
 
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-3xl mx-auto space-y-6">
+          {/* Import mode toggle */}
+          <Card className="border border-slate-200/50 dark:border-white/[0.04]">
+            <CardHeader>
+              <CardTitle className="text-sm font-semibold">
+                {cT("importMode.title", "Import mode")}
+              </CardTitle>
+              <CardDescription className="text-xs text-[#666] dark:text-[#9ca3af]">
+                {cT(
+                  "importMode.description",
+                  "Local: downloads via your phone. Remote: GitHub Actions worker, no model bytes on device."
+                )}
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="pt-0">
+              <div className="flex items-center gap-3 px-4 py-3">
+                <Switch
+                  checked={remoteImportMode}
+                  onCheckedChange={setRemoteImportMode}
+                  className="peer"
+                />
+                <div className="flex-1">
+                  <div className="text-sm font-medium text-[#1f1f1f] dark:text-[#e3e3e3]">
+                    {cT(
+                      "importMode.remote",
+                      "Remote (GitHub Actions worker)"
+                    )}
+                  </div>
+                  <div className="text-xs text-[#666] dark:text-[#9ca3af]">
+                    {cT(
+                      "importMode.remoteDesc",
+                      "HF → GitHub Actions → Telegram. Zero model payload on your phone."
+                    )}
+                  </div>
+                </div>
+                <div className="text-xs text-[#666] dark:text-[#9ca3af]">
+                  {remoteImportMode ? cT("importMode.remoteActive", "Remote active") : cT("importMode.localActive", "Local")}
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
           {/* Import form */}
           <Card className="border border-slate-200/50 dark:border-white/[0.04]">
             <CardHeader>
-              <CardTitle className="text-sm font-semibold">{cT("pasteUrl", "Import a repository")}</CardTitle>
+              <CardTitle className="text-sm font-semibold">
+                {cT("pasteUrl", "Import a repository")}
+              </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
               <div className="space-y-2">
@@ -215,39 +273,76 @@ export default function HuggingFaceZonePage() {
                   className="text-sm"
                 />
               </div>
-              <div className="space-y-2">
-                <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5] flex items-center gap-2">
-                  <Key className="h-4 w-4" />
-                  {cT("token.title", "Hugging Face access token")}
-                </Label>
-                <div className="flex items-center gap-2">
-                  <Input
-                    type={showToken ? "text" : "password"}
-                    value={inputToken}
-                    onChange={(e) => setInputToken(e.target.value)}
-                    placeholder="hf_..."
-                    className="flex-1 text-sm"
-                  />
-                  <Button
-                    size="sm"
-                    variant="outline"
-                    onClick={() => setShowToken(!showToken)}
-                  >
-                    {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                  </Button>
-                  {hasToken && (
-                    <Button size="sm" variant="outline" onClick={clearToken}>
-                      {cT("token.clear", "Clear")}
+
+              {remoteImportMode ? (
+                <>
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5]">
+                      {cT("tokenIndex.title", "HF token index")}
+                    </Label>
+                    <Input
+                      type="number"
+                      value={hfTokenIndex}
+                      onChange={(e) => setHfTokenIndex(parseInt(e.target.value) || 0)}
+                      placeholder="0"
+                      className="w-20 text-sm"
+                    />
+                    <p className="text-xs text-[#666] dark:text-[#9ca3af]">
+                      {cT(
+                        "tokenIndex.desc",
+                        "0-based index into the HF_TOKENS secret on GitHub Actions."
+                      )}
+                    </p>
+                  </div>
+                  <div className="space-y-2">
+                    <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5] flex items-center gap-2">
+                      <Monitor className="h-4 w-4" />
+                      {cT("tokenIndex.storageNote", "Remote storage")}
+                    </Label>
+                    <p className="text-xs text-[#666] dark:text-[#9ca3af]">
+                      {cT(
+                        "tokenIndex.storageDesc",
+                        "HF_TOKENS secret lives only in GitHub Actions. Never in the APK, frontend bundle, or logs."
+                      )}
+                    </p>
+                  </div>
+                </>
+              ) : (
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5] flex items-center gap-2">
+                    <Key className="h-4 w-4" />
+                    {cT("token.title", "Hugging Face access token")}
+                  </Label>
+                  <div className="flex items-center gap-2">
+                    <Input
+                      type={showToken ? "text" : "password"}
+                      value={inputToken}
+                      onChange={(e) => setInputToken(e.target.value)}
+                      placeholder="hf_..."
+                      className="flex-1 text-sm"
+                    />
+                    <Button
+                      size="sm"
+                      variant="outline"
+                      onClick={() => setShowToken(!showToken)}
+                    >
+                      {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
                     </Button>
-                  )}
+                    {hasToken && (
+                      <Button size="sm" variant="outline" onClick={clearToken}>
+                        {cT("token.clear", "Clear")}
+                      </Button>
+                    )}
+                  </div>
+                  <p className="text-xs text-[#666] dark:text-[#9ca3af]">
+                    {cT(
+                      "token.neverLog",
+                      "Kept in secure platform storage; never logged or sent to any AI provider."
+                    )}
+                  </p>
                 </div>
-                <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                  {cT(
-                    "token.neverLog",
-                    "Kept in secure platform storage; never logged or sent to any AI provider."
-                  )}
-                </p>
-              </div>
+              )}
+
               <Button
                 onClick={handleDetect}
                 disabled={status === "detecting"}
@@ -357,7 +452,9 @@ export default function HuggingFaceZonePage() {
           {card && ref && (status === "summary" || status === "importing" || status === "done" || status === "error") && (
             <Card className="border border-slate-200/50 dark:border-white/[0.04]">
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">{cT("preImportSummary", "Pre-import summary")}</CardTitle>
+                <CardTitle className="text-sm font-semibold">
+                  {cT("preImportSummary", "Pre-import summary")}
+                </CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm text-[#444746] dark:text-[#c4c7c5]">
@@ -378,10 +475,31 @@ export default function HuggingFaceZonePage() {
                 <div className="flex items-center gap-3">
                   {status === "summary" && (
                     <Button onClick={handleStartImport} className="w-full">
-                      <CloudUpload className="h-4 w-4" /> {cT("startImport", "Start import")}
+                      {remoteImportMode ? (
+                        <>
+                          <Monitor className="h-4 w-4" />
+                          {cT("startRemoteImport", "Submit to remote worker")}
+                        </>
+                      ) : (
+                        <>
+                          <CloudUpload className="h-4 w-4" />
+                          {cT("startImport", "Start import")}
+                        </>
+                      )}
                     </Button>
                   )}
-                  {status === "importing" && (
+                  {status === "importing" && remoteImportMode && remoteJob && (
+                    <>
+                      <Button size="sm" onClick={stopRemotePolling}>
+                        <Clock className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button size="sm" variant="destructive" onClick={cancelRemoteImportAction}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {cT("cancel", "Cancel")}
+                      </Button>
+                    </>
+                  )}
+                  {status === "importing" && !remoteImportMode && (
                     <>
                       <Button size="sm" onClick={pauseImport}>
                         {importJob?.isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
@@ -401,8 +519,54 @@ export default function HuggingFaceZonePage() {
             </Card>
           )}
 
-          {/* Progress */}
-          {status === "importing" && manifest && (
+          {/* Remote job status */}
+          {remoteImportMode && remoteJob && (
+            <Card className="border border-slate-200/50 dark:border-white/[0.04]">
+              <CardHeader>
+                <CardTitle className="text-sm font-semibold">
+                  {cT("remoteJobStatus", "Remote job status")}
+                </CardTitle>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("jobId", "Job ID")}</span>
+                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium truncate max-w-xs">
+                    {remoteJob.jobId}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("runId", "GitHub Actions run")}</span>
+                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{remoteJob.runId}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("jobStatus", "Status")}</span>
+                  <span className={`font-medium ${remoteJob.status === "completed" ? "text-[#16a34a]" : remoteJob.status === "failed" || remoteJob.status === "cancelled" ? "text-[#dc2626]" : "text-[#2563eb]"}`}>
+                    {remoteJob.status}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("completedFiles", "Completed")}</span>
+                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{remoteJob.completedFiles} / {remoteJob.totalFiles}</span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("failedFiles", "Failed")}</span>
+                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{remoteJob.failedFiles}</span>
+                </div>
+                {remoteJob.error && (
+                  <div className="p-3 rounded border border-[#f4edee]/50 bg-[#f4edee]/40 text-[#7a1f2d] text-sm">
+                    {remoteJob.error}
+                  </div>
+                )}
+                <div className="flex items-center gap-2 text-xs text-[#666] dark:text-[#9ca3af]">
+                  <span>{cT("updatedAt", "Last updated")}</span>
+                  <span>{new Date(remoteJob.updatedAt).toLocaleTimeString()}</span>
+                </div>
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Progress (local import) */}
+          {status === "importing" && manifest && !remoteImportMode && (
             <Card className="border border-slate-200/50 dark:border-white/[0.04]">
               <CardHeader>
                 <CardTitle className="text-sm font-semibold">{cT("progress", "Progress")}</CardTitle>

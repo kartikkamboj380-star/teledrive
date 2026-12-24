@@ -10,6 +10,14 @@ import {
   resolveRevision,
   type HfRepoRef,
 } from "@/lib/hf/client";
+import {
+  submitRemoteImport,
+  fetchRemoteJobStatus,
+  cancelRemoteImport,
+  type RemoteImportJob,
+  type RemoteImportSubmitResult,
+} from "@/lib/hf/remoteImport";
+import { getRepoConfig } from "@/lib/hf/remoteImport";
 
 export type HfZoneStatus = "idle" | "detecting" | "summary" | "importing" | "done" | "error";
 
@@ -59,6 +67,11 @@ export interface HuggingFaceState {
   /** Bumped whenever the active job notifies progress; forces UI re-renders. */
   tick: number;
 
+  // Remote import (GitHub Actions worker) state
+  remoteJob: RemoteImportJob | null;
+  remoteImportMode: boolean;
+  remotePollTimer: ReturnType<typeof setInterval> | null;
+
   setUrl: (url: string) => void;
   detectRepository: () => Promise<void>;
   selectRevision: (revision: string) => void;
@@ -71,6 +84,13 @@ export interface HuggingFaceState {
   cancelImport: () => void;
   reset: () => void;
   retryFailed: () => void;
+
+  // Remote import actions
+  setRemoteImportMode: (enabled: boolean) => void;
+  startRemoteImport: (hfTokenIndex?: number) => Promise<void>;
+  pollRemoteJob: () => Promise<void>;
+  stopRemotePolling: () => void;
+  cancelRemoteImport: () => Promise<boolean>;
 }
 
 const TOKEN_STORAGE_KEY = "teledrive_hf_token";
@@ -90,6 +110,9 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => ({
   token: null,
   hasToken: false,
   tick: 0,
+  remoteJob: null,
+  remoteImportMode: false,
+  remotePollTimer: null,
 
   setUrl: (url) => set({ url, error: null, status: "idle" }),
 
@@ -253,6 +276,153 @@ export const useHuggingFaceStore = create<HuggingFaceState>((set, get) => ({
   retryFailed: () => {
     // Not implemented at the store level; individual failed files are retried
     // by restarting the import (checkpoints resume completed segments).
+  },
+
+  // --- Remote import (GitHub Actions worker) ---
+
+  setRemoteImportMode: (enabled) => {
+    set({ remoteImportMode: enabled });
+    if (!enabled) {
+      get().stopRemotePolling();
+    }
+  },
+
+  startRemoteImport: async (hfTokenIndex = 0) => {
+    const { url, remoteImportMode } = get();
+    if (!url || !remoteImportMode) return;
+
+    set({ status: "importing", error: null });
+
+    try {
+      const config = await getRepoConfig();
+      if (!config) {
+        throw new Error(
+          "GitHub repository not configured. Set GITHUB_OWNER and GITHUB_REPO in secure vault."
+        );
+      }
+
+      const result: RemoteImportSubmitResult = await submitRemoteImport(
+        url,
+        hfTokenIndex,
+        `/Hugging Face`,
+        3
+      );
+
+      const job: RemoteImportJob = {
+        jobId: result.jobId,
+        runId: result.runId,
+        repoUrl: url,
+        owner: config.owner,
+        name: config.repo,
+        repo: config.repo,
+        type: "",
+        revision: "",
+        commitSha: "",
+        destinationFolder: `/Hugging Face`,
+        status: "submitted",
+        totalFiles: 0,
+        completedFiles: 0,
+        failedFiles: 0,
+        totalBytes: 0,
+        submittedAt: Date.now(),
+        updatedAt: Date.now(),
+      };
+
+      set({ remoteJob: job, status: "importing" });
+
+      // Start polling
+      get().stopRemotePolling();
+      const timer = setInterval(async () => {
+        await get().pollRemoteJob();
+      }, 10000);
+      set({ remotePollTimer: timer });
+
+      // Do an immediate poll
+      await get().pollRemoteJob();
+    } catch (err: any) {
+      logger.error("[hf] startRemoteImport failed:", err);
+      set({
+        status: "error",
+        error: err?.message || String(err),
+      });
+    }
+  },
+
+  pollRemoteJob: async () => {
+    const { remoteJob, remoteImportMode } = get();
+    if (!remoteJob || !remoteImportMode) return;
+
+    const config = await getRepoConfig();
+    if (!config) return;
+
+    const token = await (async () => {
+      try {
+        const { getSecret, VAULT_KEY_GITHUB_TOKEN } = await import("@/lib/secure/vault");
+        return await getSecret(VAULT_KEY_GITHUB_TOKEN).catch(() => null);
+      } catch {
+        return null;
+      }
+    })();
+
+    const updated = await fetchRemoteJobStatus(config.owner, config.repo, remoteJob.runId, token);
+    if (!updated) return;
+
+    const merged: RemoteImportJob = {
+      ...updated,
+      jobId: remoteJob.jobId,
+      repoUrl: remoteJob.repoUrl,
+      owner: remoteJob.owner,
+      name: remoteJob.name,
+      type: remoteJob.type,
+      revision: remoteJob.revision,
+      commitSha: remoteJob.commitSha,
+      destinationFolder: remoteJob.destinationFolder,
+    };
+
+    set({ remoteJob: merged });
+
+    // Update main status based on remote job
+    if (merged.status === "completed") {
+      set((s) => ({ status: "done", tick: s.tick + 1 }));
+      get().stopRemotePolling();
+    } else if (merged.status === "failed" || merged.status === "cancelled") {
+      set({ status: "error", error: merged.error });
+      get().stopRemotePolling();
+    } else {
+      set((s) => ({ status: "importing", tick: s.tick + 1 }));
+    }
+  },
+
+  stopRemotePolling: () => {
+    const timer = get().remotePollTimer;
+    if (timer) {
+      clearInterval(timer);
+      set({ remotePollTimer: null });
+    }
+  },
+
+  cancelRemoteImport: async () => {
+    const { remoteJob } = get();
+    if (!remoteJob) return false;
+
+    const config = await getRepoConfig();
+    if (!config) return false;
+
+    const token = await (async () => {
+      try {
+        const { getSecret, VAULT_KEY_GITHUB_TOKEN } = await import("@/lib/secure/vault");
+        return await getSecret(VAULT_KEY_GITHUB_TOKEN).catch(() => null);
+      } catch {
+        return null;
+      }
+    })();
+
+    const cancelled = await cancelRemoteImport(config.owner, config.repo, remoteJob.runId, token);
+    if (cancelled) {
+      set({ remoteJob: null, status: "idle", remoteImportMode: false });
+      get().stopRemotePolling();
+    }
+    return cancelled;
   },
 }));
 
