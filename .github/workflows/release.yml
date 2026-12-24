@@ -234,6 +234,29 @@ jobs:
       - name: Initialize Android project
         run: npm run tauri android init -- --ci --skip-targets-install
 
+      - name: Patch Android build for arm64-v8a + R8 shrinking
+        run: |
+          cd src-tauri/gen/android/app
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          p = Path("build.gradle.kts")
+          s = p.read_text()
+
+          if 'ndk {' not in s:
+            s = s.replace(
+              '        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")\n    }',
+              '        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")\n        ndk {\n            abiFilters.add("arm64-v8a")\n        }\n    }'
+            )
+
+          s = s.replace(
+            '        isMinifyEnabled = false\n            signingConfig = signingConfigs.getByName("debug")',
+            '        isMinifyEnabled = true\n            isShrinkResources = true\n            signingConfig = signingConfigs.getByName("debug")'
+          )
+
+          p.write_text(s)
+          print("Patched build.gradle.kts")
+          PYEOF
+
       - name: Pre-download and verify Gradle wrapper
         run: |
           DIST_DIR="$HOME/.gradle/wrapper/dists/gradle-8.14.3-bin/cv11ve7ro1n3o1j4so8xd9n66"

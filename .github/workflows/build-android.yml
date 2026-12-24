@@ -6,7 +6,7 @@ on:
       build_type:
         description: 'Build type (debug or release)'
         required: false
-        default: 'debug'
+        default: 'release'
         type: choice
         options:
           - debug
@@ -41,7 +41,7 @@ jobs:
       - name: Install Rust stable
         uses: dtolnay/rust-toolchain@stable
         with:
-          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+          targets: aarch64-linux-android
 
       - name: Rust cache
         uses: swatinem/rust-cache@v2
@@ -86,6 +86,32 @@ jobs:
 
       - name: Initialize Android project
         run: npm run tauri android init -- --ci --skip-targets-install
+
+      - name: Patch Android build for arm64-v8a + R8 shrinking
+        run: |
+          cd src-tauri/gen/android/app
+          python3 - <<'PYEOF'
+          from pathlib import Path
+          p = Path("build.gradle.kts")
+          s = p.read_text()
+
+          # Add ndk abiFilters inside defaultConfig
+          if 'ndk {' not in s:
+            s = s.replace(
+              '        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")\n    }',
+              '        versionName = tauriProperties.getProperty("tauri.android.versionName", "1.0")\n        ndk {\n            abiFilters.add("arm64-v8a")\n        }\n    }'
+            )
+
+          # Enable minify + shrinkResources for release
+          s = s.replace(
+            '        isMinifyEnabled = false\n            signingConfig = signingConfigs.getByName("debug")',
+            '        isMinifyEnabled = true\n            isShrinkResources = true\n            signingConfig = signingConfigs.getByName("debug")'
+          )
+
+          p.write_text(s)
+          print("Patched build.gradle.kts:")
+          print(s)
+          PYEOF
 
       - name: Pre-download and verify Gradle wrapper
         run: |

@@ -40,6 +40,13 @@ export default defineConfig(async () => ({
 
   build: {
     rollupOptions: {
+      external: [
+        // Connect AI server modules are Node.js-only (localhost HTTP/MCP servers).
+        // They run in a Node sidecar/worker context, not in the browser webview.
+        /src\/lib\/ai\/server\.ts$/,
+        /src\/lib\/ai\/restServer\.ts$/,
+        /src\/lib\/ai\/mcpServer\.ts$/,
+      ],
       output: {
           manualChunks(id: string) {
             // Bundle ALL CodeMirror + Lezer + Highlight.js packages into one vendor chunk.

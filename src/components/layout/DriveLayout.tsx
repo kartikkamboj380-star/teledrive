@@ -16,6 +16,8 @@ import {
   RefreshCw,
   Cloud,
   Shield,
+  Bot,
+  Layers,
   Sun,
   Moon,
   ChevronLeft,
@@ -729,6 +731,12 @@ export default function DriveLayout() {
     if (isPro) {
       items.push({ label: t("nav.backups"), icon: Shield, path: "/drive/backups", badge: backupCount, dropTarget: null });
     }
+    // Separate capability entries: Connect AI and Hugging Face Zone.
+    // These are independent of the personal-drive groups above and of each other.
+    items.push(
+      { label: t("nav.connectAi"), icon: Bot, path: "/connect-ai", badge: null, dropTarget: null },
+      { label: t("nav.huggingFace"), icon: Layers, path: "/hugging-face", badge: null, dropTarget: null }
+    );
     return items;
   }, [archivedCount, starredCount, totalCount, trashCount, backupCount, isPro, t]);
 

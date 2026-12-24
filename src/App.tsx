@@ -22,6 +22,8 @@ import BackupsFolderPage from "./pages/BackupsFolderPage";
 // Lazy pages
 const DriveLayout = lazy(() => import("./components/layout/DriveLayout"));
 const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const ConnectAiPage = lazy(() => import("./pages/ConnectAiPage"));
+const HuggingFaceZonePage = lazy(() => import("./pages/HuggingFaceZonePage"));
 const AuthPage = lazy(() => import("./pages/AuthPage"));
 const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
 const RemoteSyncOrchestrator = lazy(() => import("./components/RemoteSyncOrchestrator"));
@@ -285,6 +287,26 @@ function App() {
             element={
               <ProtectedRoute>
                 <SettingsPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Connect AI — separate capability entry */}
+          <Route
+            path="/connect-ai"
+            element={
+              <ProtectedRoute>
+                <ConnectAiPage />
+              </ProtectedRoute>
+            }
+          />
+
+          {/* Hugging Face Zone — separate capability entry */}
+          <Route
+            path="/hugging-face"
+            element={
+              <ProtectedRoute>
+                <HuggingFaceZonePage />
               </ProtectedRoute>
             }
           />
