@@ -5,7 +5,7 @@
  "sourceDisplay": "https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
  "destinationFolder": "/Hugging Face",
  "state": "running",
- "stage": "resolving_repository",
+ "stage": "listing_files",
  "listingComplete": false,
  "listingPages": 0,
  "totalFiles": 0,
@@ -18,5 +18,14 @@
  "files": [],
  "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51584127649",
  "startedAt": 1798114985138,
- "updatedAt": 1798114985345
+ "updatedAt": 1798114986697,
+ "repo": {
+  "type": "model",
+  "id": "AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+  "requestedRevision": "commit e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+  "commitSha": "e7a89419e5ef0e888720dd2eca9c7e76fdbfb9a2",
+  "private": false,
+  "gated": false,
+  "accessDenied": false
+ }
 }
