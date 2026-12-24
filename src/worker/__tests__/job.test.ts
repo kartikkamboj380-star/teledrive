@@ -13,7 +13,8 @@ interface RepoFile { data: Uint8Array; lfs?: boolean; resolveStatus?: number }
 
 /** Fake Hugging Face Hub: repo info, revision, paginated recursive tree, resolve with Range. */
 function fakeHub(opts: { type?: "model" | "dataset" | "space"; owner: string; name: string; files: Record<string, RepoFile>; token?: string; pageSize?: number; denyToken?: boolean }) {
-  const base = `${opts.type ?? "model"}s/${opts.owner}/${opts.name}`;
+  const base = `${opts.type ?? "model"}s/${opts.owner}/${opts.name}`; // API base (/api/models/...)
+  const webBase = (opts.type ?? "model") === "model" ? `${opts.owner}/${opts.name}` : base; // web download base
   const pageSize = opts.pageSize ?? 2;
   const calls: string[] = [];
   const fetchImpl = (async (input: any, init?: RequestInit) => {
@@ -44,8 +45,8 @@ function fakeHub(opts: { type?: "model" | "dataset" | "space"; owner: string; na
       }
       return new Response(JSON.stringify(page), { status: 200, headers });
     }
-    if (url.hostname === "huggingface.co" && url.pathname.startsWith(`/${base}/resolve/${COMMIT}/`)) {
-      const rel = decodeURIComponent(url.pathname.slice(`/${base}/resolve/${COMMIT}/`.length));
+    if (url.hostname === "huggingface.co" && url.pathname.startsWith(`/${webBase}/resolve/${COMMIT}/`)) {
+      const rel = decodeURIComponent(url.pathname.slice(`/${webBase}/resolve/${COMMIT}/`.length));
       const f = opts.files[rel];
       if (!f || f.resolveStatus) return new Response("", { status: f?.resolveStatus ?? 404 });
       const range = (init?.headers as any)?.Range ?? (init?.headers as any)?.range;

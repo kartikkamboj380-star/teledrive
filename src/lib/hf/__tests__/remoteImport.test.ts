@@ -86,3 +86,18 @@ describe("remoteImport (phone side, remote-only)", () => {
     await expect(writeControl(cfg, "job-abcdef0123", "cancel")).rejects.toBeInstanceOf(RemoteJobError);
   });
 });
+
+describe("getDownloadUrl web paths", () => {
+  it("omits the type prefix for models and keeps it for datasets and spaces", async () => {
+    const { getDownloadUrl } = await import("../client");
+    expect(getDownloadUrl("model", "AtomicChat", "Muse", "a".repeat(40), "LICENSE")).toBe(
+      `https://huggingface.co/AtomicChat/Muse/resolve/${"a".repeat(40)}/LICENSE`
+    );
+    expect(getDownloadUrl("dataset", "o", "d", "b".repeat(40), "x/y.csv")).toBe(
+      `https://huggingface.co/datasets/o/d/resolve/${"b".repeat(40)}/x/y.csv`
+    );
+    expect(getDownloadUrl("space", "o", "s", "c".repeat(40), "app.py")).toBe(
+      `https://huggingface.co/spaces/o/s/resolve/${"c".repeat(40)}/app.py`
+    );
+  });
+});

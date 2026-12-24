@@ -488,7 +488,10 @@ export async function listRepositoryTree(
 
 export function getDownloadUrl(type: HfRepoType, owner: string, name: string, commitSha: string, path: string): string {
   const encodedPath = path.split("/").map(seg).join("/");
-  return `${HF_WEB_BASE}/${type}s/${seg(owner)}/${seg(name)}/resolve/${seg(commitSha)}/${encodedPath}`;
+  // Web/download paths: models have no prefix (huggingface.co/owner/name/resolve/...);
+  // datasets and Spaces are prefixed (huggingface.co/datasets/..., huggingface.co/spaces/...).
+  const prefix = type === "model" ? "" : `${type}s/`;
+  return `${HF_WEB_BASE}/${prefix}${seg(owner)}/${seg(name)}/resolve/${seg(commitSha)}/${encodedPath}`;
 }
 
 /**
