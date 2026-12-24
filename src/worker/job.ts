@@ -107,7 +107,7 @@ function ghSafeMessage(err: unknown): string {
   return redactText(raw).slice(0, 500);
 }
 
-function toJobError(err: unknown, stage: JobStage, path?: string): JobError {
+export function toJobError(err: unknown, stage: JobStage, path?: string): JobError {
   const id = diagnosticId(`${stage}|${path ?? ""}|${ghSafeMessage(err)}`);
   if (err instanceof HfError) {
     return { stage, code: err.code, message: err.message, retryable: err.retryable, httpStatus: err.status, path, diagnosticId: id };

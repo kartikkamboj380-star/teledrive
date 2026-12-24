@@ -10,7 +10,7 @@
 import * as fs from "node:fs";
 import * as os from "node:os";
 import * as path from "node:path";
-import { runJob, type JobEnv } from "./job";
+import { runJob, initialStatus, toJobError, type JobEnv } from "./job";
 import { GitStatusStore } from "./statusStore";
 import { connectTelegram, resolveChannelPeer, telegramRequests, asTransferClient } from "./telegram";
 import { isValidJobId, type JobMode } from "../lib/hf/jobTypes";
@@ -63,10 +63,21 @@ async function main(): Promise<number> {
     const apiHash = need("TELEGRAM_API_HASH");
     const sessionString = need("TELEGRAM_SESSION_STRING");
     const channelId = need("TELEGRAM_CHANNEL_ID");
-    const client = await connectTelegram({ apiId, apiHash, sessionString });
-    const peer = await resolveChannelPeer(client, channelId);
-    telegram = { client: asTransferClient(client), requests: telegramRequests, channelPeer: peer };
-    log("telegram connected", { channel: peer });
+    try {
+      const client = await connectTelegram({ apiId, apiHash, sessionString });
+      const peer = await resolveChannelPeer(client, channelId);
+      telegram = { client: asTransferClient(client), requests: telegramRequests, channelPeer: peer };
+      log("telegram connected", { channel: peer });
+    } catch (err) {
+      // Record the failure in the job status so the app shows it (never leave the job "queued").
+      const status = initialStatus(env, Date.now());
+      status.state = "failed";
+      status.stage = "starting";
+      status.error = toJobError(err, "starting");
+      await store.write(status);
+      log("job failed", { stage: "starting", code: status.error.code, diagnosticId: status.error.diagnosticId });
+      return 1;
+    }
   }
 
   const status = await runJob({
