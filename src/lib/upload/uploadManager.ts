@@ -865,6 +865,19 @@ function isWrappedUploadEntry(
 }
 
 /**
+ * Commit a single uploaded file (or folder placeholder) to the in-memory file
+ * store and schedule its persistence to the Telegram index. Used by the
+ * upload queue and by importers (e.g. Hugging Face Zone) that stream remote
+ * sources through `uploadFileToTelegram`.
+ */
+export async function commitUploadedFile(
+  channelId: string,
+  newFile: TeleFile
+): Promise<TeleFile[]> {
+  return commitUploadedFileToStore(channelId, newFile);
+}
+
+/**
  * Ensures empty dropped subfolders (which contain 0 files and therefore would
  * not otherwise trigger `reconstructMissingFolders`) are created in the drive.
  */

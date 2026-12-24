@@ -29,6 +29,77 @@ import {
   saveUploadCheckpoint,
   type UploadCheckpoint,
 } from "../upload/uploadCheckpoints";
+
+// ---------------------------------------------------------------------------
+// Upload source abstraction (bounded-memory, Feature D)
+//
+// An UploadSource lets the uploader read a requested byte range from any
+// backing store without ever materializing the whole file. Three adapters:
+//   - LocalFileSource: native path, read via the `read_file_chunk` Tauri command
+//   - BrowserFileSource: HTML `File` from picker/drag-and-drop
+//   - HfRemoteSource: Hugging Face resolve URL over authenticated HTTP ranges
+// Consumers (e.g. the Hugging Face importer) can plug any adapter in; the
+// uploader never calls an API that materializes the entire file as a Blob,
+// ArrayBuffer, Buffer or full-size temp file.
+// ---------------------------------------------------------------------------
+export interface UploadSource {
+  /** Total size of the source in bytes. */
+  getSize(): Promise<number>;
+  /** Read `[offset, offset + length)` bytes. May throw on abort. */
+  readRange(offset: number, length: number, signal?: AbortSignal): Promise<Uint8Array>;
+  /** Re-open or re-resolve the underlying stream (e.g. after a signed URL expires). */
+  reopenOrRefresh?(): Promise<void>;
+  /** Release buffers and network connections. */
+  close?(): Promise<void> | void;
+}
+
+/** Backs an upload from a native filesystem path (existing behavior). */
+export class LocalFileSource implements UploadSource {
+  constructor(readonly path: string, readonly size?: number) {}
+  async getSize(): Promise<number> {
+    if (this.size !== undefined) return this.size;
+    throw new Error(`LocalFileSource size unknown for ${this.path}`);
+  }
+  async readRange(offset: number, length: number, _signal?: AbortSignal): Promise<Uint8Array> {
+    const rawRes = await invoke<ArrayBuffer | Uint8Array | number[]>("read_file_chunk", {
+      path: this.path,
+      offset,
+      length,
+    });
+    if (rawRes instanceof Uint8Array) return rawRes;
+    return new Uint8Array(rawRes);
+  }
+}
+
+/** Backs an upload from a browser File object (existing behavior). */
+export class BrowserFileSource implements UploadSource {
+  constructor(readonly file: File) {}
+  async getSize(): Promise<number> {
+    return this.file.size;
+  }
+  async readRange(offset: number, length: number, _signal?: AbortSignal): Promise<Uint8Array> {
+    const blobSlice = this.file.slice(offset, offset + length);
+    return new Uint8Array(await blobSlice.arrayBuffer());
+  }
+}
+
+/**
+ * Normalizes the legacy `string | File` input and any `UploadSource`
+ * implementation into a single `UploadSource`. Keeps every existing call
+ * site (upload manager, backup runner, preview re-upload) working unchanged.
+ * `size` is the caller-known byte size (required for path inputs, since the
+ * Rust `read_file_chunk` command has no standalone stat surface).
+ */
+export function normalizeUploadSource(
+  filePathOrFile: string | File | UploadSource,
+  size?: number
+): UploadSource {
+  if (typeof filePathOrFile === "string") return new LocalFileSource(filePathOrFile, size);
+  if (typeof File !== "undefined" && filePathOrFile instanceof File) {
+    return new BrowserFileSource(filePathOrFile);
+  }
+  return filePathOrFile as UploadSource;
+}
 import { acquireWakeLock, releaseWakeLock } from "@/lib/runtime/wakeLock";
 import { buildUploadCaption } from "../storage/channelFileParser";
 import type { TeleFileEncryption, TeleFileSegment } from "../types";
@@ -175,33 +246,7 @@ export async function detectAccountIsPremium(): Promise<boolean | null> {
   }
 }
 
-async function readUploadChunk(
-  filePathOrFile: string | File,
-  isPathInput: boolean,
-  start: number,
-  end: number
-): Promise<Uint8Array> {
-  if (isPathInput) {
-    // Read the chunk via the Rust command. This bypasses the JS
-    // plugin-fs scope restrictions (capability files) which would
-    // otherwise reject arbitrary user-picked backup source folders.
-    // The Rust side has full filesystem access; we just stream the
-    // requested byte range back as a Vec<u8>.
-    const rawRes = await invoke<ArrayBuffer | Uint8Array | number[]>("read_file_chunk", {
-      path: filePathOrFile as string,
-      offset: start,
-      length: end - start,
-    });
-    if (rawRes instanceof Uint8Array) {
-      return rawRes;
-    }
-    return new Uint8Array(rawRes);
-  }
-  // Read chunk from HTML File object (regular user upload path —
-  // file is in the browser's File API, no Rust needed).
-  const blobSlice = (filePathOrFile as File).slice(start, end);
-  return new Uint8Array(await blobSlice.arrayBuffer());
-}
+
 
 function buildTelegramThumbFile(thumbBytes: Uint8Array): File | Buffer {
   if (typeof File !== "undefined") {
@@ -227,6 +272,8 @@ export interface HashedUploadResult {
 export interface UploadAdvancedOptions {
   /** Stable fingerprint key enabling part-level & segment-level checkpoint resume. */
   checkpointKey?: string;
+  /** Abort signal forwarded to every source readRange (cancellation, timeouts). */
+  abortSignal?: AbortSignal;
   /** Split files exceeding Telegram single-file caps into sequential messages (default: true). */
   allowMultiSegment?: boolean;
   /** Override segment threshold (for tests). */
@@ -291,7 +338,7 @@ export async function uploadFileToTelegram(
   channelId: string,
   fileName: string,
   fileSize: number,
-  filePathOrFile: string | File,
+  filePathOrFile: string | File | UploadSource,
   folderPath: string = "/",
   onProgress?: UploadProgressCallback,
   onRetry?: UploadRetryCallback,
@@ -302,6 +349,9 @@ export async function uploadFileToTelegram(
   if (fileSize <= 0) {
     throw new Error(`Cannot upload 0-byte file "${fileName}": Telegram MTProto requires at least 1 byte.`);
   }
+
+  const abortSignal = advanced?.abortSignal;
+  const source = normalizeUploadSource(filePathOrFile, fileSize);
 
   await acquireWakeLock();
   try {
@@ -349,7 +399,6 @@ export async function uploadFileToTelegram(
 
   const plannedSegments = planFileSegments(fileSize, maxPlainSegmentBytes);
   const totalSegs = plannedSegments.length;
-  const isPathInput = typeof filePathOrFile === "string";
   const client = getClient();
 
   let hasher: ReturnType<typeof sha256.create> | null = null;
@@ -406,12 +455,7 @@ export async function uploadFileToTelegram(
       if (hasher) {
         for (let off = 0; off < seg.size; off += CHUNK_SIZE) {
           const end = Math.min(off + CHUNK_SIZE, seg.size);
-          const buf = await readUploadChunk(
-            filePathOrFile,
-            isPathInput,
-            seg.offset + off,
-            seg.offset + end
-          );
+          const buf = await source.readRange(seg.offset + off, end - off, abortSignal);
           try {
             hasher.update(buf);
           } catch {
@@ -567,12 +611,7 @@ export async function uploadFileToTelegram(
         while ((plainCursor < seg.size || pendingCipher.length > 0) && !abortedError) {
           while (pendingCipher.length < CHUNK_SIZE && plainCursor < seg.size) {
             const take = Math.min(E2EE_BLOCK_SIZE, seg.size - plainCursor);
-            const rawBlock = await readUploadChunk(
-              filePathOrFile,
-              isPathInput,
-              seg.offset + plainCursor,
-              seg.offset + plainCursor + take
-            );
+            const rawBlock = await source.readRange(seg.offset + plainCursor, take, abortSignal);
             plainCursor += take;
 
             if (hasher && !skipHashUpdate) {
@@ -611,12 +650,7 @@ export async function uploadFileToTelegram(
             continue;
           }
 
-          const chunkBytes = await readUploadChunk(
-            filePathOrFile,
-            isPathInput,
-            seg.offset + start,
-            seg.offset + end
-          );
+          const chunkBytes = await source.readRange(seg.offset + start, end - start, abortSignal);
 
           if (hasher && !skipHashUpdate) {
             try {
