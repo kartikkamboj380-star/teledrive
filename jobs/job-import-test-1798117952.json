@@ -19,17 +19,17 @@
   {
    "path": "config.json",
    "size": 665,
-   "state": "queued",
+   "state": "uploading",
    "telegramMessageIds": [],
    "segmentCount": 0,
    "uploadedBytes": 0,
-   "attempts": 0,
-   "updatedAt": 1798117978379
+   "attempts": 1,
+   "updatedAt": 1798117979877
   }
  ],
  "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51592199949",
  "startedAt": 1798117976775,
- "updatedAt": 1798117978379,
+ "updatedAt": 1798117979877,
  "file": {
   "name": "config.json",
   "contentType": "text/plain",
