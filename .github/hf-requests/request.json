@@ -1,0 +1,9 @@
+{
+  "mode": "detect-repo",
+  "job_id": "job-live0001a1b2c3d4",
+  "source_url": "https://huggingface.co/AtomicChat/Muse-Glimmer-1.5-30B-Uncensored-GGUF",
+  "hf_token_index": "0",
+  "telegram_channel_id": "",
+  "destination_folder": "/Hugging Face",
+  "import_scope": "repo"
+}
