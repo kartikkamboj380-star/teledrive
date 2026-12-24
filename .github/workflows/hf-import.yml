@@ -1,132 +1,192 @@
+# Remote Hugging Face / direct-URL → Telegram worker.
+#
+# The Android app only dispatches this workflow and reads status JSON from the
+# `teledrive-jobs` branch. All file bytes are transferred HERE, never on the phone.
+#
+# Secrets (GitHub Actions Secrets, never inputs, never logged):
+#   HF_TOKENS                 newline-separated Hugging Face tokens (select with hf_token_index)
+#   TELEGRAM_SESSION_STRING   Telegram user session string for the storage account
+#   TELEGRAM_API_ID           Telegram API id (number)
+#   TELEGRAM_API_HASH         Telegram API hash
+#
+# Dispatch inputs contain no secrets. For test runs without the default-branch
+# registration, a request file `.github/hf-requests/request.json` pushed to a
+# branch starts the same job (see the "Resolve job request" step).
 name: Hugging Face Import Worker
 
 on:
   workflow_dispatch:
     inputs:
-      repo_url:
-        description: 'Hugging Face repository URL'
+      mode:
+        description: 'detect-repo | import-repo | detect-direct | import-direct'
+        required: true
+        type: choice
+        options: [detect-repo, import-repo, detect-direct, import-direct]
+      job_id:
+        description: 'Idempotency key chosen by the app (job-xxxxxxxx…)'
+        required: true
+        type: string
+      source_url:
+        description: 'Hugging Face repository URL or direct file URL'
         required: true
         type: string
       hf_token_index:
-        description: 'Index of HF token to use (0-based, from HF_TOKENS secret)'
+        description: 'Index of the HF token in HF_TOKENS (0-based)'
         required: false
         default: '0'
         type: string
-      telegram_session_b64:
-        description: 'Base64-encoded Telegram session JSON (ephemeral, not stored)'
-        required: true
-        type: string
       telegram_channel_id:
-        description: 'Telegram storage channel ID'
-        required: true
+        description: 'TeleDrive storage channel id (not a secret)'
+        required: false
+        default: ''
         type: string
       destination_folder:
-        description: 'Destination folder path in TeleDrive'
+        description: 'TeleDrive destination folder'
         required: false
         default: '/Hugging Face'
         type: string
-      concurrency:
-        description: 'Max concurrent file transfers'
+      import_scope:
+        description: 'repo (whole repository) | path (only the sub-path in the URL)'
         required: false
-        default: '3'
-        type: string
+        default: 'repo'
+        type: choice
+        options: [repo, path]
+  push:
+    paths:
+      - '.github/hf-requests/**'
+
+permissions:
+  contents: write
 
 concurrency:
-  group: hf-import-${{ github.run_id }}
+  group: hf-job-${{ github.event.inputs.job_id || github.run_id }}
   cancel-in-progress: false
 
 jobs:
-  hf-import:
-    name: HF → Telegram Import
+  hf-worker:
+    name: HF / direct URL → Telegram
     runs-on: ubuntu-latest
-    timeout-minutes: 360
-    env:
-      HF_API_BASE: https://huggingface.co/api
-      CONCURRENCY: ${{ github.event.inputs.concurrency }}
-      CHUNK_SIZE: 524288
-      DESTINATION_ROOT: ${{ github.event.inputs.destination_folder }}
-
+    timeout-minutes: 350
     steps:
-      - name: Checkout repository
+      - name: Checkout
         uses: actions/checkout@v7
 
-      - name: Install Node.js
+      - name: Resolve job request
+        id: req
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_MODE: ${{ github.event.inputs.mode }}
+          IN_JOB_ID: ${{ github.event.inputs.job_id }}
+          IN_URL: ${{ github.event.inputs.source_url }}
+          IN_TOKEN_INDEX: ${{ github.event.inputs.hf_token_index }}
+          IN_CHANNEL: ${{ github.event.inputs.telegram_channel_id }}
+          IN_FOLDER: ${{ github.event.inputs.destination_folder }}
+          IN_SCOPE: ${{ github.event.inputs.import_scope }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT" = "workflow_dispatch" ]; then
+            MODE="$IN_MODE"; JOB_ID="$IN_JOB_ID"; URL="$IN_URL"; IDX="${IN_TOKEN_INDEX:-0}"
+            CHANNEL="$IN_CHANNEL"; FOLDER="${IN_FOLDER:-/Hugging Face}"; SCOPE="${IN_SCOPE:-repo}"
+          else
+            REQ=$(ls .github/hf-requests/*.json | head -n 1)
+            read -r MODE JOB_ID URL IDX CHANNEL FOLDER SCOPE < <(node -e '
+              const r = require(process.argv[1]);
+              const v = (x, d) => (x === undefined || x === null || x === "" ? d : String(x));
+              console.log([v(r.mode), v(r.job_id), v(r.source_url), v(r.hf_token_index, "0"),
+                           v(r.telegram_channel_id), v(r.destination_folder, "/Hugging Face"), v(r.import_scope, "repo")].join(" "));
+            ' "$PWD/$REQ")
+          fi
+          case "$MODE" in detect-repo|import-repo|detect-direct|import-direct) ;; *) echo "::error::invalid mode"; exit 1;; esac
+          echo "$JOB_ID" | grep -Eq '^job-[a-f0-9]{8,64}$' || { echo "::error::invalid job_id"; exit 1; }
+          {
+            echo "JOB_MODE=$MODE"
+            echo "JOB_ID=$JOB_ID"
+            echo "SOURCE_URL=$URL"
+            echo "HF_TOKEN_INDEX=${IDX:-0}"
+            echo "TELEGRAM_CHANNEL_ID=$CHANNEL"
+            echo "DESTINATION_FOLDER=$FOLDER"
+            echo "IMPORT_SCOPE=$SCOPE"
+            echo "RUN_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+          } >> "$GITHUB_ENV"
+          echo "Job $JOB_ID mode=$MODE scope=$SCOPE"
+
+      - name: Check required secrets (presence only)
+        env:
+          HF_TOKENS_SET: ${{ secrets.HF_TOKENS != '' }}
+          TG_SESSION_SET: ${{ secrets.TELEGRAM_SESSION_STRING != '' }}
+          TG_ID_SET: ${{ secrets.TELEGRAM_API_ID != '' }}
+          TG_HASH_SET: ${{ secrets.TELEGRAM_API_HASH != '' }}
+        run: |
+          set -euo pipefail
+          echo "HF_TOKENS present: $HF_TOKENS_SET"
+          case "$JOB_MODE" in
+            import-*)
+              [ "$TG_SESSION_SET" = "true" ] || { echo "::error::Secret TELEGRAM_SESSION_STRING is missing (needed for import)."; exit 1; }
+              [ "$TG_ID_SET" = "true" ] || { echo "::error::Secret TELEGRAM_API_ID is missing."; exit 1; }
+              [ "$TG_HASH_SET" = "true" ] || { echo "::error::Secret TELEGRAM_API_HASH is missing."; exit 1; }
+              [ -n "$TELEGRAM_CHANNEL_ID" ] || { echo "::error::telegram_channel_id is required for import."; exit 1; }
+              ;;
+          esac
+
+      - name: Prepare jobs branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! git ls-remote --exit-code --heads origin teledrive-jobs >/dev/null 2>&1; then
+            EMPTY_TREE=$(git hash-object -t tree /dev/null)
+            C=$(git -c user.name=teledrive-worker -c user.email=worker@teledrive.invalid commit-tree "$EMPTY_TREE" -m "init teledrive-jobs")
+            git push origin "$C:refs/heads/teledrive-jobs"
+          fi
+
+      - name: Checkout jobs branch
+        uses: actions/checkout@v7
+        with:
+          ref: teledrive-jobs
+          path: .jobs
+          persist-credentials: true
+
+      - name: Setup Node.js
         uses: actions/setup-node@v7
         with:
           node-version: 22
-          cache: 'npm'
+          cache: npm
 
-      - name: Install Rust stable
-        uses: dtolnay/rust-toolchain@stable
+      - name: Install dependencies
+        run: npm ci --no-audit --no-fund
 
-      - name: Rust cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: './src-tauri -> target'
+      - name: Build worker bundle
+        run: node scripts/build-worker.mjs
 
-      - name: Install npm dependencies
-        run: npm ci
-
-      - name: Build frontend
-        run: npm run build
-
-      - name: Validate HF_TOKENS secret
-        id: validate-tokens
-        run: |
-          if [ -z "${{ secrets.HF_TOKENS }}" ]; then
-            echo "::error::HF_TOKENS secret is not configured. Add it in repository Settings > Secrets and variables > Actions."
-            exit 1
-          fi
-          # Count tokens (newline-separated)
-          TOKEN_COUNT=$(echo "${{ secrets.HF_TOKENS }}" | grep -c '^' || echo 1)
-          echo "token_count=$TOKEN_COUNT" >> $GITHUB_OUTPUT
-          echo "Using HF token index ${{ github.event.inputs.hf_token_index }} of $TOKEN_COUNT"
-
-      - name: Select HF token
-        id: select-token
-        run: |
-          TOKENS="${{ secrets.HF_TOKENS }}"
-          IDX=${{ github.event.inputs.hf_token_index }}
-          # Split by newline and select the requested index
-          SELECTED=$(echo "$TOKENS" | sed -n "$((IDX + 1))p")
-          if [ -z "$SELECTED" ]; then
-            echo "::error::HF token index $IDX is out of range (0-$((TOKEN_COUNT - 1)))."
-            exit 1
-          fi
-          # Mask the token in logs
-          echo "hf_token=$SELECTED" >> $GITHUB_OUTPUT
-          echo "Selected HF token at index $IDX"
-
-      - name: Decode Telegram session
-        id: decode-session
-        run: |
-          echo "${{ github.event.inputs.telegram_session_b64 }}" | base64 -d > /tmp/telegram_session.json
-          echo "Telegram session decoded to /tmp/telegram_session.json"
-          cat /tmp/telegram_session.json | python3 -c "import sys,json; d=json.load(sys.stdin); print('Phone:', d.get('phone','?'), '| Has session:', bool(d.get('session')))" 2>/dev/null || echo "Session JSON parsed"
-
-      - name: Run HF → Telegram import
-        id: run-import
+      - name: Run job
         env:
-          HF_TOKEN: ${{ steps.select-token.outputs.hf_token }}
-          TELEGRAM_SESSION_FILE: /tmp/telegram_session.json
-          TELEGRAM_CHANNEL_ID: ${{ github.event.inputs.telegram_channel_id }}
-          REPO_URL: ${{ github.event.inputs.repo_url }}
-          DESTINATION_FOLDER: ${{ github.event.inputs.destination_folder }}
-          CONCURRENCY: ${{ github.event.inputs.concurrency }}
+          HF_TOKENS: ${{ secrets.HF_TOKENS }}
+          TELEGRAM_SESSION_STRING: ${{ secrets.TELEGRAM_SESSION_STRING }}
+          TELEGRAM_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TELEGRAM_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+          JOBS_DIR: ${{ github.workspace }}/.jobs
+          STAGE_DIR: ${{ runner.temp }}/stage
+          CONCURRENCY: '2'
         run: |
-          node src/lib/hf/remoteWorker.js \
-            --repo-url "$REPO_URL" \
-            --hf-token "$HF_TOKEN" \
-            --telegram-session "$TELEGRAM_SESSION_FILE" \
-            --channel-id "$TELEGRAM_CHANNEL_ID" \
-            --destination-folder "$DESTINATION_FOLDER" \
-            --concurrency "$CONCURRENCY"
+          set -euo pipefail
+          node dist-worker/hf-worker.cjs
 
-      - name: Upload import manifest (diagnostics only)
+      - name: Job summary
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: hf-import-manifest-${{ github.run_id }}
-          path: |
-            /tmp/hf-import-manifest-*.json
-          retention-days: 7
+        run: |
+          set +e
+          F=".jobs/jobs/${JOB_ID}.json"
+          if [ -f "$F" ]; then
+            node -e '
+              const s = require(process.argv[1]);
+              const out = [];
+              out.push("### TeleDrive job " + s.jobId);
+              out.push("- mode: " + s.mode + " · state: **" + s.state + "** · stage: " + s.stage);
+              out.push("- files: " + s.completedFiles + "/" + s.totalFiles + " complete, " + s.failedFiles + " failed");
+              out.push("- source: " + s.sourceDisplay);
+              if (s.error) out.push("- error: " + s.error.code + " — " + s.error.message + " (diagnostic " + s.error.diagnosticId + ")");
+              require("fs").appendFileSync(process.env.GITHUB_STEP_SUMMARY, out.join("\n") + "\n");
+            ' "$PWD/$F"
+          else
+            echo "No status file was written for job $JOB_ID" >> "$GITHUB_STEP_SUMMARY"
+          fi

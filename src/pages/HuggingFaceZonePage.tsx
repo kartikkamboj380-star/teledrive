@@ -1,22 +1,19 @@
-import { useState, useMemo } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useTranslation } from "react-i18next";
 import {
   ArrowLeft,
   Layers,
   RefreshCw,
-  Play,
   Pause,
+  Play,
   FileText,
   ChevronRight,
   ChevronDown,
   CloudUpload,
   AlertCircle,
-  Key,
-  Eye,
-  EyeOff,
   Monitor,
-  Clock,
+  Link as LinkIcon,
   Trash2,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
@@ -29,11 +26,10 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Switch } from "@/components/ui/switch";
-import { useHuggingFaceStore } from "@/stores/huggingfaceStore";
+import { useHuggingFaceStore, type HfSource, type HfTreeNode } from "@/stores/huggingfaceStore";
 
-function bytesToHuman(bytes: number): string {
-  if (!bytes && bytes !== 0) return "—";
+function bytesToHuman(bytes: number | null | undefined): string {
+  if (bytes === null || bytes === undefined) return "—";
   const units = ["B", "KB", "MB", "GB", "TB"];
   let size = bytes;
   let i = 0;
@@ -52,9 +48,7 @@ type TreeNode = {
   children?: TreeNode[];
 };
 
-function nestTree(
-  tree: { path: string; name: string; type: "file" | "tree"; size: number }[]
-): TreeNode[] {
+function nestTree(tree: HfTreeNode[]): TreeNode[] {
   const roots: TreeNode[] = [];
   const byPath = new Map<string, TreeNode>();
   for (const node of tree) {
@@ -62,82 +56,67 @@ function nestTree(
     let parent: TreeNode | null = null;
     for (let i = 0; i < parts.length - 1; i++) {
       const prefix = parts.slice(0, i + 1).join("/");
-      if (!byPath.has(prefix)) {
-        const folder: TreeNode = {
-          path: prefix,
-          name: parts[i],
-          type: "tree",
-          size: 0,
-          children: [],
-        };
+      let folder = byPath.get(prefix);
+      if (!folder) {
+        folder = { path: prefix, name: parts[i], type: "tree", size: 0, children: [] };
         byPath.set(prefix, folder);
         if (i === 0) roots.push(folder);
-        else parent!.children!.push(folder);
+        else parent?.children?.push(folder);
       }
-      parent = byPath.get(prefix)!;
+      parent = folder;
     }
-    const leaf: TreeNode = { ...node, children: undefined };
-    if (parent) parent.children!.push(leaf);
+    const leaf: TreeNode = { path: node.path, name: parts[parts.length - 1], type: "file", size: node.size };
+    if (parent) parent.children?.push(leaf);
     else roots.push(leaf);
   }
   return roots;
 }
 
+const CARD = "border border-slate-200/50 dark:border-white/[0.04]";
+const MUTED = "text-[#666] dark:text-[#9ca3af]";
+const STRONG = "text-[#1f1f1f] dark:text-[#e3e3e3] font-medium";
+
 export default function HuggingFaceZonePage() {
   const { t } = useTranslation("settings");
   const navigate = useNavigate();
   const {
+    source,
     status,
     error,
-    ref,
     card,
+    directCard,
     tree,
-    token,
-    hasToken,
+    job,
+    jobId,
+    busy,
+    setSource,
     setUrl,
-    setToken,
-    clearToken,
-    detectRepository,
+    detect,
     startImport,
     pauseImport,
+    resumeImport,
     cancelImport,
+    refresh,
     reset,
-    manifest,
-    importJob,
-    tick,
-    remoteJob,
-    remoteImportMode,
-    setRemoteImportMode,
-    startRemoteImport,
-    stopRemotePolling,
-    cancelRemoteImport: cancelRemoteImportAction,
   } = useHuggingFaceStore();
 
   const [inputUrl, setInputUrl] = useState("");
-  const [inputToken, setInputToken] = useState(token ?? "");
-  const [showToken, setShowToken] = useState(false);
   const [expanded, setExpanded] = useState<Set<string>>(new Set([""]));
-  const [hfTokenIndex, setHfTokenIndex] = useState(0);
 
   const cT = (key: string, fallback: string) =>
     (t(`huggingFace.${key}` as any) as string) || fallback;
 
+  const handleSource = (next: HfSource) => {
+    setInputUrl("");
+    setSource(next);
+  };
+
   const handleDetect = async () => {
     setUrl(inputUrl.trim());
-    setToken(inputToken.trim() || null);
-    await detectRepository();
+    await detect();
   };
 
-  const handleStartImport = async () => {
-    if (remoteImportMode) {
-      await startRemoteImport(hfTokenIndex);
-    } else {
-      await startImport();
-    }
-  };
-
-  const typedTree = tree as { path: string; name: string; type: "file" | "tree"; size: number }[];
-  const roots = useMemo(() => nestTree(typedTree), [typedTree]);
+  const roots = useMemo(() => nestTree(tree), [tree]);
 
   const labelForType = (type: string) => {
     if (type === "model") return cT("model", "Model");
@@ -145,6 +124,8 @@ export default function HuggingFaceZonePage() {
     if (type === "space") return cT("space", "Space");
     return cT("unknown", "Unknown");
   };
+
+  const jobStateLabel = (state: string) => cT(`jobState.${state}`, state);
 
   const renderTree = (nodes: TreeNode[]) => (
     <ul className="py-1 space-y-0.5">
@@ -169,9 +150,9 @@ export default function HuggingFaceZonePage() {
               <div className="h-3 w-3" />
             )}
             {isFolder ? (
-              <span className="text-xs text-[#666] dark:text-[#9ca3af]">{node.name}/</span>
+              <span className={`text-xs ${MUTED}`}>{node.name}/</span>
             ) : (
-              <div className="flex items-center gap-1 text-xs text-[#444746] dark:text-[#c4c7c5]">
+              <div className="flex items-center gap-1 text-xs text-[#444746] dark:text-[#c4c7c5] w-full">
                 <FileText className="h-3 w-3 text-[#9ca3af]" />
                 <span>{node.name}</span>
                 <span className="ml-auto text-[#666]">{bytesToHuman(node.size)}</span>
@@ -183,6 +164,11 @@ export default function HuggingFaceZonePage() {
       })}
     </ul>
   );
+
+  const isRepo = source === "repo";
+  const progressPct =
+    job && job.totalFiles > 0 ? Math.min(100, (job.completedFiles / job.totalFiles) * 100) : 0;
+  const showJob = Boolean(job && jobId && (status === "importing" || status === "done" || status === "partial" || status === "error" || job.state === "paused"));
 
   return (
     <div className="flex flex-col h-full w-full bg-background">
@@ -203,151 +189,86 @@ export default function HuggingFaceZonePage() {
             {cT("title", "Hugging Face Zone")}
           </h1>
         </div>
-        <p className="text-xs text-[#666] dark:text-[#9ca3af] mt-1">
+        <p className={`text-xs ${MUTED} mt-1`}>
           {cT(
             "description",
-            "Browse Hugging Face repositories and import them into your Telegram-backed TeleDrive."
+            "Import Hugging Face repositories or direct download links into your Telegram-backed TeleDrive. Transfers run on a remote worker; no file data is stored on this device."
           )}
         </p>
       </div>
 
       <div className="flex-1 overflow-y-auto p-6">
         <div className="max-w-3xl mx-auto space-y-6">
-          {/* Import mode toggle */}
-          <Card className="border border-slate-200/50 dark:border-white/[0.04]">
-            <CardHeader>
-              <CardTitle className="text-sm font-semibold">
-                {cT("importMode.title", "Import mode")}
-              </CardTitle>
-              <CardDescription className="text-xs text-[#666] dark:text-[#9ca3af]">
-                {cT(
-                  "importMode.description",
-                  "Local: downloads via your phone. Remote: GitHub Actions worker, no model bytes on device."
-                )}
-              </CardDescription>
-            </CardHeader>
-            <CardContent className="pt-0">
-              <div className="flex items-center gap-3 px-4 py-3">
-                <Switch
-                  checked={remoteImportMode}
-                  onCheckedChange={setRemoteImportMode}
-                  className="peer"
-                />
-                <div className="flex-1">
-                  <div className="text-sm font-medium text-[#1f1f1f] dark:text-[#e3e3e3]">
-                    {cT(
-                      "importMode.remote",
-                      "Remote (GitHub Actions worker)"
-                    )}
-                  </div>
-                  <div className="text-xs text-[#666] dark:text-[#9ca3af]">
-                    {cT(
-                      "importMode.remoteDesc",
-                      "HF → GitHub Actions → Telegram. Zero model payload on your phone."
-                    )}
-                  </div>
-                </div>
-                <div className="text-xs text-[#666] dark:text-[#9ca3af]">
-                  {remoteImportMode ? cT("importMode.remoteActive", "Remote active") : cT("importMode.localActive", "Local")}
-                </div>
-              </div>
-            </CardContent>
-          </Card>
+          {/* Source selector: two separate options */}
+          <div className="grid grid-cols-2 gap-3" role="tablist">
+            <button
+              role="tab"
+              aria-selected={isRepo}
+              onClick={() => handleSource("repo")}
+              className={`flex items-center gap-2 rounded-lg border p-3 text-left text-sm ${
+                isRepo
+                  ? "border-[#0b57d0] dark:border-[#a8c7fa] bg-[#e9eef6] dark:bg-[#161719]"
+                  : "border-slate-200/50 dark:border-white/[0.04]"
+              }`}
+            >
+              <Layers className="h-4 w-4 shrink-0" />
+              <span className="font-medium text-[#1f1f1f] dark:text-[#e3e3e3]">
+                {cT("sourceRepo", "Hugging Face Repository")}
+              </span>
+            </button>
+            <button
+              role="tab"
+              aria-selected={!isRepo}
+              onClick={() => handleSource("direct")}
+              className={`flex items-center gap-2 rounded-lg border p-3 text-left text-sm ${
+                !isRepo
+                  ? "border-[#0b57d0] dark:border-[#a8c7fa] bg-[#e9eef6] dark:bg-[#161719]"
+                  : "border-slate-200/50 dark:border-white/[0.04]"
+              }`}
+            >
+              <LinkIcon className="h-4 w-4 shrink-0" />
+              <span className="font-medium text-[#1f1f1f] dark:text-[#e3e3e3]">
+                {cT("sourceDirect", "Direct Download URL")}
+              </span>
+            </button>
+          </div>
+          <p className={`text-xs ${MUTED}`}>
+            {isRepo
+              ? cT("sourceRepoDesc", "Model, Dataset or Space. Every file and folder, including LFS/Xet files, is imported.")
+              : cT("sourceDirectDesc", "Any direct file link (HTTPS). Private or internal addresses are refused.")}
+          </p>
 
-          {/* Import form */}
-          <Card className="border border-slate-200/50 dark:border-white/[0.04]">
+          {/* Input */}
+          <Card className={CARD}>
             <CardHeader>
               <CardTitle className="text-sm font-semibold">
-                {cT("pasteUrl", "Import a repository")}
+                {isRepo ? cT("pasteUrl", "Repository URL") : cT("pasteDirectUrl", "Direct download URL")}
               </CardTitle>
             </CardHeader>
             <CardContent className="space-y-3">
+              <Input
+                value={inputUrl}
+                onChange={(e) => setInputUrl(e.target.value)}
+                placeholder={
+                  isRepo
+                    ? cT("urlPlaceholder", "https://huggingface.co/owner/model-name")
+                    : cT("directUrlPlaceholder", "https://example.com/file.bin")
+                }
+                className="text-sm"
+              />
               <div className="space-y-2">
-                <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5]">
-                  {cT("pasteUrl", "Repository URL")}
+                <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5] flex items-center gap-2">
+                  <Monitor className="h-4 w-4" />
+                  {cT("remoteStorage", "Remote worker")}
                 </Label>
-                <Input
-                  value={inputUrl}
-                  onChange={(e) => setInputUrl(e.target.value)}
-                  placeholder={cT("urlPlaceholder", "https://huggingface.co/owner/model-name")}
-                  className="text-sm"
-                />
+                <p className={`text-xs ${MUTED}`}>
+                  {cT(
+                    "remoteStorageDesc",
+                    "Transfers run on GitHub Actions. Hugging Face tokens are stored only as GitHub Secrets, never on this device."
+                  )}
+                </p>
               </div>
-
-              {remoteImportMode ? (
-                <>
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5]">
-                      {cT("tokenIndex.title", "HF token index")}
-                    </Label>
-                    <Input
-                      type="number"
-                      value={hfTokenIndex}
-                      onChange={(e) => setHfTokenIndex(parseInt(e.target.value) || 0)}
-                      placeholder="0"
-                      className="w-20 text-sm"
-                    />
-                    <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                      {cT(
-                        "tokenIndex.desc",
-                        "0-based index into the HF_TOKENS secret on GitHub Actions."
-                      )}
-                    </p>
-                  </div>
-                  <div className="space-y-2">
-                    <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5] flex items-center gap-2">
-                      <Monitor className="h-4 w-4" />
-                      {cT("tokenIndex.storageNote", "Remote storage")}
-                    </Label>
-                    <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                      {cT(
-                        "tokenIndex.storageDesc",
-                        "HF_TOKENS secret lives only in GitHub Actions. Never in the APK, frontend bundle, or logs."
-                      )}
-                    </p>
-                  </div>
-                </>
-              ) : (
-                <div className="space-y-2">
-                  <Label className="text-sm font-medium text-[#444746] dark:text-[#c4c7c5] flex items-center gap-2">
-                    <Key className="h-4 w-4" />
-                    {cT("token.title", "Hugging Face access token")}
-                  </Label>
-                  <div className="flex items-center gap-2">
-                    <Input
-                      type={showToken ? "text" : "password"}
-                      value={inputToken}
-                      onChange={(e) => setInputToken(e.target.value)}
-                      placeholder="hf_..."
-                      className="flex-1 text-sm"
-                    />
-                    <Button
-                      size="sm"
-                      variant="outline"
-                      onClick={() => setShowToken(!showToken)}
-                    >
-                      {showToken ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                    </Button>
-                    {hasToken && (
-                      <Button size="sm" variant="outline" onClick={clearToken}>
-                        {cT("token.clear", "Clear")}
-                      </Button>
-                    )}
-                  </div>
-                  <p className="text-xs text-[#666] dark:text-[#9ca3af]">
-                    {cT(
-                      "token.neverLog",
-                      "Kept in secure platform storage; never logged or sent to any AI provider."
-                    )}
-                  </p>
-                </div>
-              )}
-
-              <Button
-                onClick={handleDetect}
-                disabled={status === "detecting"}
-                className="w-full"
-              >
+              <Button onClick={handleDetect} disabled={busy || !inputUrl.trim()} className="w-full">
                 {status === "detecting" ? (
                   <>
                     <RefreshCw className="h-4 w-4 animate-spin" />
@@ -356,7 +277,7 @@ export default function HuggingFaceZonePage() {
                 ) : (
                   <>
                     <CloudUpload className="h-4 w-4" />
-                    {cT("importButton", "Detect repository")}
+                    {isRepo ? cT("importButton", "Detect repository") : cT("detectDirect", "Check link")}
                   </>
                 )}
               </Button>
@@ -369,75 +290,86 @@ export default function HuggingFaceZonePage() {
           </Card>
 
           {/* Repository card */}
-          {card && ref && status !== "detecting" && (
-            <Card className="border border-slate-200/50 dark:border-white/[0.04]">
+          {isRepo && card && status !== "detecting" && (
+            <Card className={CARD}>
               <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
                 <CardTitle className="text-sm font-semibold">{card.name}</CardTitle>
-                <CardDescription className="text-xs text-[#666] dark:text-[#9ca3af]">
-                  {card.fullName}
-                </CardDescription>
+                <CardDescription className={`text-xs ${MUTED}`}>{card.fullName}</CardDescription>
               </CardHeader>
               <CardContent className="pt-0 space-y-3">
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
                   <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">{cT("type", "Type")}</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">
-                      {labelForType(card.type)}
+                    <div className={MUTED}>{cT("type", "Type")}</div>
+                    <div className={STRONG}>{labelForType(card.type)}</div>
+                  </div>
+                  <div>
+                    <div className={MUTED}>{cT("revision", "Revision")}</div>
+                    <div className={STRONG}>{card.revision}</div>
+                  </div>
+                  <div>
+                    <div className={MUTED}>{cT("commitSha", "Commit SHA")}</div>
+                    <div className={`${STRONG} truncate`} title={card.sha ?? ""}>
+                      {card.sha ? card.sha.slice(0, 12) : "—"}
                     </div>
                   </div>
                   <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">{cT("revision", "Revision")}</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{card.revision}</div>
-                  </div>
-                  <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">{cT("commitSha", "Commit SHA")}</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium truncate">
-                      {card.sha}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">{cT("accessState", "Access")}</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">
-                      {card.accessState === "public" ? cT("public", "Public") : cT("gated", "Gated / private")}
+                    <div className={MUTED}>{cT("accessState", "Access")}</div>
+                    <div className={STRONG}>
+                      {card.accessState === "public"
+                        ? cT("public", "Public")
+                        : card.accessState === "gated"
+                        ? cT("gated", "Gated")
+                        : card.accessState === "private"
+                        ? cT("private", "Private")
+                        : cT("unknown", "Unknown")}
                     </div>
                   </div>
                 </div>
                 <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-xs mt-2 border-t border-slate-200/50 dark:border-white/[0.04] pt-2">
                   <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">{cT("files", "Files")}</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{card.fileCount}</div>
+                    <div className={MUTED}>{cT("files", "Files")}</div>
+                    <div className={STRONG}>{card.fileCount}</div>
                   </div>
                   <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">{cT("totalBytes", "Total size")}</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{bytesToHuman(card.totalBytes)}</div>
-                  </div>
-                  <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">Description</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium truncate" title={card.description ?? ""}>
-                      {card.description ?? "—"}
-                    </div>
-                  </div>
-                  <div>
-                    <div className="text-[#666] dark:text-[#9ca3af]">Tags</div>
-                    <div className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">
-                      {(card.tags ?? []).slice(0, 3).join(", ") || "—"}
-                    </div>
+                    <div className={MUTED}>{cT("totalBytes", "Total size")}</div>
+                    <div className={STRONG}>{bytesToHuman(card.totalBytes)}</div>
                   </div>
                 </div>
-                {card.description && (
-                  <p className="text-sm text-[#444746] dark:text-[#c4c7c5] mt-2">{card.description}</p>
-                )}
+              </CardContent>
+            </Card>
+          )}
+
+          {/* Direct URL card */}
+          {!isRepo && directCard && status !== "detecting" && (
+            <Card className={CARD}>
+              <CardHeader className="pb-2">
+                <CardTitle className="text-sm font-semibold">{directCard.name}</CardTitle>
+                <CardDescription className={`text-xs ${MUTED}`}>{directCard.sourceHost}</CardDescription>
+              </CardHeader>
+              <CardContent className="pt-0 grid grid-cols-2 md:grid-cols-4 gap-3 text-xs">
+                <div>
+                  <div className={MUTED}>{cT("totalBytes", "Total size")}</div>
+                  <div className={STRONG}>{bytesToHuman(directCard.size)}</div>
+                </div>
+                <div>
+                  <div className={MUTED}>{cT("contentType", "Content type")}</div>
+                  <div className={STRONG}>{directCard.contentType ?? "—"}</div>
+                </div>
+                <div>
+                  <div className={MUTED}>{cT("resumable", "Resumable")}</div>
+                  <div className={STRONG}>{directCard.acceptRanges ? cT("yes", "Yes") : cT("no", "No")}</div>
+                </div>
               </CardContent>
             </Card>
           )}
 
           {/* File tree */}
-          {card && tree.length > 0 && (
-            <Card className="border border-slate-200/50 dark:border-white/[0.04]">
+          {isRepo && card && tree.length > 0 && (
+            <Card className={CARD}>
               <CardHeader className="flex items-center justify-between space-y-0 pb-2">
-                <CardTitle className="text-sm font-semibold">File tree</CardTitle>
-                <CardDescription className="text-xs text-[#666] dark:text-[#9ca3af]">
-                  {tree.length} entries
+                <CardTitle className="text-sm font-semibold">{cT("fileTree", "File tree")}</CardTitle>
+                <CardDescription className={`text-xs ${MUTED}`}>
+                  {tree.length} {cT("entries", "files")}
                 </CardDescription>
               </CardHeader>
               <CardContent className="pt-0">
@@ -449,149 +381,145 @@ export default function HuggingFaceZonePage() {
           )}
 
           {/* Pre-import summary + actions */}
-          {card && ref && (status === "summary" || status === "importing" || status === "done" || status === "error") && (
-            <Card className="border border-slate-200/50 dark:border-white/[0.04]">
+          {((isRepo && card) || (!isRepo && directCard)) && status === "summary" && (
+            <Card className={CARD}>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">
-                  {cT("preImportSummary", "Pre-import summary")}
-                </CardTitle>
+                <CardTitle className="text-sm font-semibold">{cT("preImportSummary", "Pre-import summary")}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <p className="text-sm text-[#444746] dark:text-[#c4c7c5]">
-                  {cT("summaryNote", "All repository files will be imported into:")}
+                  {isRepo
+                    ? cT("summaryNote", "All repository files will be imported into:")
+                    : cT("summaryNoteDirect", "The file will be imported into:")}
                 </p>
                 <div className="bg-background border rounded p-2 text-xs font-mono text-[#444746] dark:text-[#c4c7c5]">
-                  /Hugging Face/{card.owner}--{card.name}
+                  {isRepo && card
+                    ? `/Hugging Face/${card.owner}--${card.name}`
+                    : "/Hugging Face/direct"}
                 </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("fileCount", "Files")}</span>
-                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{card.fileCount}</span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("totalBytes", "Total size")}</span>
-                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{bytesToHuman(card.totalBytes)}</span>
-                </div>
-
-                <div className="flex items-center gap-3">
-                  {status === "summary" && (
-                    <Button onClick={handleStartImport} className="w-full">
-                      {remoteImportMode ? (
-                        <>
-                          <Monitor className="h-4 w-4" />
-                          {cT("startRemoteImport", "Submit to remote worker")}
-                        </>
-                      ) : (
-                        <>
-                          <CloudUpload className="h-4 w-4" />
-                          {cT("startImport", "Start import")}
-                        </>
-                      )}
-                    </Button>
-                  )}
-                  {status === "importing" && remoteImportMode && remoteJob && (
-                    <>
-                      <Button size="sm" onClick={stopRemotePolling}>
-                        <Clock className="h-3.5 w-3.5" />
-                      </Button>
-                      <Button size="sm" variant="destructive" onClick={cancelRemoteImportAction}>
-                        <Trash2 className="h-3.5 w-3.5" />
-                        {cT("cancel", "Cancel")}
-                      </Button>
-                    </>
-                  )}
-                  {status === "importing" && !remoteImportMode && (
-                    <>
-                      <Button size="sm" onClick={pauseImport}>
-                        {importJob?.isPaused ? <Play className="h-3.5 w-3.5" /> : <Pause className="h-3.5 w-3.5" />}
-                      </Button>
-                      <Button size="sm" variant="destructive" onClick={cancelImport}>
-                        {cT("cancel", "Cancel")}
-                      </Button>
-                    </>
-                  )}
-                  {(status === "done" || status === "error") && (
-                    <Button size="sm" variant="outline" onClick={reset}>
-                      <AlertCircle className="h-3.5 w-3.5" />
-                    </Button>
-                  )}
-                </div>
+                <Button onClick={() => void startImport()} className="w-full">
+                  <Monitor className="h-4 w-4" />
+                  {cT("startRemoteImport", "Start remote import")}
+                </Button>
               </CardContent>
             </Card>
           )}
 
-          {/* Remote job status */}
-          {remoteImportMode && remoteJob && (
-            <Card className="border border-slate-200/50 dark:border-white/[0.04]">
+          {status === "importing" && !job && (
+            <p className={`text-xs ${MUTED} text-center`}>
+              {cT("waitingWorker", "Waiting for the GitHub worker to start…")}
+            </p>
+          )}
+
+          {/* Job status (worker JSON; the phone holds no file data) */}
+          {showJob && job && (
+            <Card className={CARD}>
               <CardHeader>
-                <CardTitle className="text-sm font-semibold">
-                  {cT("remoteJobStatus", "Remote job status")}
-                </CardTitle>
+                <CardTitle className="text-sm font-semibold">{cT("remoteJobStatus", "Remote job status")}</CardTitle>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("jobId", "Job ID")}</span>
-                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium truncate max-w-xs">
-                    {remoteJob.jobId}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between text-sm">
-                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("runId", "GitHub Actions run")}</span>
-                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{remoteJob.runId}</span>
+                  <span className={`${STRONG} truncate max-w-xs`}>{job.jobId}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("jobStatus", "Status")}</span>
-                  <span className={`font-medium ${remoteJob.status === "completed" ? "text-[#16a34a]" : remoteJob.status === "failed" || remoteJob.status === "cancelled" ? "text-[#dc2626]" : "text-[#2563eb]"}`}>
-                    {remoteJob.status}
+                  <span
+                    className={`font-medium ${
+                      job.state === "complete"
+                        ? "text-[#16a34a]"
+                        : job.state === "failed" || job.state === "cancelled"
+                        ? "text-[#dc2626]"
+                        : job.state === "partial"
+                        ? "text-[#b45309]"
+                        : "text-[#2563eb]"
+                    }`}
+                  >
+                    {job.state === "partial" ? cT("partial", "Partial") : jobStateLabel(job.state)}
                   </span>
+                </div>
+                <div className="flex items-center justify-between text-sm">
+                  <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("stage", "Stage")}</span>
+                  <span className={STRONG}>{cT(`stage.${job.stage}`, job.stage)}</span>
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("completedFiles", "Completed")}</span>
-                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{remoteJob.completedFiles} / {remoteJob.totalFiles}</span>
+                  <span className={STRONG}>
+                    {job.completedFiles} / {job.totalFiles}
+                  </span>
                 </div>
                 <div className="flex items-center justify-between text-sm">
                   <span className="text-[#444746] dark:text-[#c4c7c5]">{cT("failedFiles", "Failed")}</span>
-                  <span className="text-[#1f1f1f] dark:text-[#e3e3e3] font-medium">{remoteJob.failedFiles}</span>
+                  <span className={STRONG}>{job.failedFiles}</span>
                 </div>
-                {remoteJob.error && (
-                  <div className="p-3 rounded border border-[#f4edee]/50 bg-[#f4edee]/40 text-[#7a1f2d] text-sm">
-                    {remoteJob.error}
+                {job.totalFiles > 0 && (
+                  <div className="w-full bg-[#e0e2ec] dark:bg-[#161719] rounded-full h-2">
+                    <div
+                      className="h-full bg-[#0b57d0] dark:bg-[#a8c7fa] rounded-full transition-all"
+                      style={{ width: `${progressPct}%` }}
+                    />
                   </div>
                 )}
-                <div className="flex items-center gap-2 text-xs text-[#666] dark:text-[#9ca3af]">
-                  <span>{cT("updatedAt", "Last updated")}</span>
-                  <span>{new Date(remoteJob.updatedAt).toLocaleTimeString()}</span>
-                </div>
-              </CardContent>
-            </Card>
-          )}
-
-          {/* Progress (local import) */}
-          {status === "importing" && manifest && !remoteImportMode && (
-            <Card className="border border-slate-200/50 dark:border-white/[0.04]">
-              <CardHeader>
-                <CardTitle className="text-sm font-semibold">{cT("progress", "Progress")}</CardTitle>
-              </CardHeader>
-              <CardContent className="space-y-3">
-                <div className="flex items-center justify-between text-sm mb-1">
-                  <span className="text-[#444746] dark:text-[#c4c7c5]">
-                    {manifest.completedFiles} / {manifest.totalFiles} {cT("completed", "completed")}
+                {job.state === "partial" && (
+                  <div className="p-3 rounded border border-[#f4edee]/50 bg-[#f4edee]/40 text-[#7a1f2d] text-sm">
+                    {cT(
+                      "partialNote",
+                      "Partial: some files did not import. This job is not reported as successful. Check the failed files and run the job again; completed files are not uploaded twice."
+                    )}
+                  </div>
+                )}
+                {job.error && (
+                  <div className="p-3 rounded border border-[#f4edee]/50 bg-[#f4edee]/40 text-[#7a1f2d] text-sm">
+                    {job.error.message}
+                    <div className="text-[10px] mt-1 opacity-70">ID {job.error.diagnosticId}</div>
+                  </div>
+                )}
+                {job.warnings.length > 0 && (
+                  <ul className={`text-xs ${MUTED} list-disc pl-4`}>
+                    {job.warnings.slice(0, 5).map((w, i) => (
+                      <li key={i}>{w}</li>
+                    ))}
+                  </ul>
+                )}
+                <div className="flex items-center justify-between gap-2 text-xs text-[#666] dark:text-[#9ca3af]">
+                  <span>
+                    {cT("updatedAt", "Last updated")} {new Date(job.updatedAt).toLocaleTimeString()}
                   </span>
-                  <span className="text-[#444746] dark:text-[#c4c7c5]">{manifest.failedFiles} {cT("failed", "failed")}</span>
-                </div>
-                <div className="w-full bg-[#e0e2ec] dark:bg-[#161719] rounded-full h-2">
-                  <div
-                    className="h-full bg-[#0b57d0] dark:bg-[#a8c7fa] rounded-full transition-all"
-                    style={{
-                      width: `${Math.min(
-                        100,
-                        (manifest.completedFiles / Math.max(manifest.totalFiles, 1)) * 100
-                      )}%`,
-                    }}
-                  />
-                </div>
-                <div className="flex gap-4 text-xs text-[#666] dark:text-[#9ca3af]">
-                  <span>{cT("speed", "Speed")}: —</span>
-                  <span>Tick: {tick}</span>
+                  <div className="flex items-center gap-2">
+                    <Button size="sm" variant="outline" onClick={() => void refresh()}>
+                      <RefreshCw className="h-3.5 w-3.5" />
+                    </Button>
+                    {(job.state === "running" || job.state === "queued") && (
+                      <Button size="sm" onClick={() => void pauseImport()}>
+                        <Pause className="h-3.5 w-3.5" />
+                        {cT("pause", "Pause")}
+                      </Button>
+                    )}
+                    {job.state === "paused" && (
+                      <Button size="sm" onClick={() => void resumeImport()}>
+                        <Play className="h-3.5 w-3.5" />
+                        {cT("resume", "Resume")}
+                      </Button>
+                    )}
+                    {(job.state === "failed" || job.state === "partial") && (
+                      <Button size="sm" onClick={() => void resumeImport()}>
+                        <RefreshCw className="h-3.5 w-3.5" />
+                        {cT("retry", "Retry")}
+                      </Button>
+                    )}
+                    {(job.state === "running" || job.state === "queued" || job.state === "paused") && (
+                      <Button size="sm" variant="destructive" onClick={() => void cancelImport()}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        {cT("cancel", "Cancel")}
+                      </Button>
+                    )}
+                    {(status === "done" || status === "error" || status === "partial" || status === "idle") && (
+                      <Button size="sm" variant="outline" onClick={reset}>
+                        <AlertCircle className="h-3.5 w-3.5" />
+                        {cT("newImport", "New import")}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               </CardContent>
             </Card>

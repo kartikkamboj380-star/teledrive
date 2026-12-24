@@ -1,4 +1,3 @@
-import { logger } from "@/lib/logger";
 import { AiBackend } from "./api";
 import { AiToken } from "./tokens";
 import { getStorageChannelId } from "@/lib/telegram/channelManager";
@@ -6,7 +5,6 @@ import {
   uploadFileToTelegram,
   type UploadSource,
 } from "@/lib/telegram/uploader";
-import { HfImportJob } from "@/lib/hf/importer";
 import { normalizeFolderPath } from "@/lib/files/pathUtils";
 import { TeleFile } from "@/lib/types";
 
@@ -210,11 +208,8 @@ export function descriptorFromUpload(
   };
 }
 
-/** Import an HF repository through the real importer (bounded memory, SHA-256 verified). */
+/** Import an HF repository through the remote GitHub Actions worker (no phone download). */
 export async function runHfImport(url: string): Promise<{ importId: string }> {
-  const job = await HfImportJob.create(url);
-  void job.run().catch((err) => {
-    logger.error("[hf] API import failed:", err);
-  });
-  return { importId: job.manifest.importId };
+  const { submitHfRepositoryImport } = await import("@/lib/ai/api");
+  return submitHfRepositoryImport(url);
 }

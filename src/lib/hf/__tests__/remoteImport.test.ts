@@ -1,230 +1,87 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
-
-// Mock fetch globally
-const mockFetch = vi.fn();
-global.fetch = mockFetch;
-
-vi.mock("@/stores/authStore", () => ({
-  useAuthStore: {
-    getState: vi.fn(() => ({
-      phoneNumber: "+1234567890",
-      sessionString: "session_string_123",
-      apiId: 12345,
-      apiHash: "abcdef",
-      activeAccountId: "+1234567890",
-    })),
-  },
-}));
-
-vi.mock("@/lib/secure/vault", () => ({
-  getSecret: vi.fn(),
-  VAULT_KEY_GITHUB_TOKEN: "github_token",
-  VAULT_KEY_GITHUB_OWNER: "github_owner",
-  VAULT_KEY_GITHUB_REPO: "github_repo",
-  VAULT_KEY_CHANNEL_ID: "telegram_channel_id",
-  channelIdKey: (phone: string) => `telegram_channel_id_${phone}`,
-}));
-
+import { describe, it, expect, vi, afterEach } from "vitest";
 import {
-  submitRemoteImport,
-  fetchRemoteJobStatus,
-  cancelRemoteImport,
-  getRepoConfig,
-  _resetTestCache,
+  RemoteJobError,
+  newJobId,
+  readJobStatus,
+  submitRemoteJob,
+  writeControl,
+  type RemoteConfig,
 } from "../remoteImport";
 
-// base64Encode is tested inline
-function base64Encode(str: string): string {
-  if (typeof btoa !== "undefined") return btoa(unescape(encodeURIComponent(str)));
-  return Buffer.from(str, "utf8").toString("base64");
+const cfg: RemoteConfig = { token: "gh_test_token", owner: "acme", repo: "tele", ref: "main", channelId: "-1001234" };
+
+function mockFetch(handler: (url: string, init: RequestInit) => Response | Promise<Response>) {
+  const calls: { url: string; init: RequestInit }[] = [];
+  vi.stubGlobal("fetch", vi.fn(async (u: string, init: RequestInit) => {
+    calls.push({ url: String(u), init });
+    return handler(String(u), init);
+  }));
+  return calls;
 }
 
-describe("base64Encode", () => {
-  it("encodes a string to base64", () => {
-    expect(base64Encode("hello")).toBe("aGVsbG8=");
+afterEach(() => vi.unstubAllGlobals());
+
+describe("remoteImport (phone side, remote-only)", () => {
+  it("newJobId returns a valid, unique job id", () => {
+    const a = newJobId();
+    const b = newJobId();
+    expect(a).toMatch(/^job-[a-f0-9]{24}$/);
+    expect(a).not.toBe(b);
   });
 
-  it("encodes unicode correctly", () => {
-    expect(base64Encode("héllo")).toBe(base64Encode("héllo")); // idempotent
-    expect(base64Encode("hello")).toBe("aGVsbG8=");
-  });
-});
-
-describe("getRepoConfig", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-  });
-
-  it("returns config when both owner and repo are set", async () => {
-    const { getSecret } = await import("@/lib/secure/vault");
-    vi.mocked(getSecret).mockResolvedValueOnce("kartikkamboj380-star");
-    vi.mocked(getSecret).mockResolvedValueOnce("teledrive");
-
-    const config = await getRepoConfig();
-    expect(config).toEqual({ owner: "kartikkamboj380-star", repo: "teledrive" });
+  it("dispatches the workflow with no secret inputs", async () => {
+    const calls = mockFetch(() => new Response(null, { status: 204 }));
+    await submitRemoteJob(cfg, { mode: "import-repo", jobId: "job-abcdef0123", sourceUrl: "https://huggingface.co/o/r", destinationFolder: "/Hugging Face" });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].url).toBe("https://api.github.com/repos/acme/tele/actions/workflows/hf-import.yml/dispatches");
+    const body = JSON.parse(String(calls[0].init.body));
+    expect(body.ref).toBe("main");
+    expect(Object.keys(body.inputs).sort()).toEqual(
+      ["destination_folder", "hf_token_index", "job_id", "mode", "source_url", "telegram_channel_id"].sort()
+    );
+    const raw = JSON.stringify(body);
+    expect(raw).not.toContain("gh_test_token");
+    expect(raw).not.toMatch(/session|api_hash|HF_TOKENS/i);
   });
 
-  it("returns null when owner is missing", async () => {
-    const { getSecret } = await import("@/lib/secure/vault");
-    vi.mocked(getSecret).mockResolvedValueOnce(null);
-    vi.mocked(getSecret).mockResolvedValueOnce("teledrive");
-
-    const config = await getRepoConfig();
-    expect(config).toBeNull();
-  });
-});
-
-describe("submitRemoteImport", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockFetch.mockReset();
-    _resetTestCache();
-  });
-
-  it("throws when GitHub repo not configured", async () => {
-    const { getSecret } = await import("@/lib/secure/vault");
-    vi.mocked(getSecret).mockResolvedValue(null);
-
+  it("reports a missing workflow (404) as WORKFLOW_NOT_AVAILABLE and does not claim the job started", async () => {
+    mockFetch(() => new Response("not found", { status: 404 }));
     await expect(
-      submitRemoteImport("https://huggingface.co/owner/model", 0, "/HF", 3)
-    ).rejects.toThrow("GitHub repository not configured");
+      submitRemoteJob(cfg, { mode: "detect-repo", jobId: "job-abcdef0123", sourceUrl: "https://huggingface.co/o/r", destinationFolder: "/x" })
+    ).rejects.toMatchObject({ code: "WORKFLOW_NOT_AVAILABLE" });
   });
 
-  it("throws when GitHub token not configured", async () => {
-    const { getSecret } = await import("@/lib/secure/vault");
-    // Sequential calls: owner, repo, token
-    vi.mocked(getSecret)
-      .mockResolvedValueOnce("kartikkamboj380-star") // owner
-      .mockResolvedValueOnce("teledrive") // repo
-      .mockResolvedValueOnce(null); // token
-
-    await expect(
-      submitRemoteImport("https://huggingface.co/owner/model", 0, "/HF", 3)
-    ).rejects.toThrow("GitHub token not configured");
+  it("reads status with the raw media type so large files are not truncated", async () => {
+    const status = { jobId: "job-abcdef0123", state: "running" };
+    const calls = mockFetch(() => new Response(JSON.stringify(status), { status: 200 }));
+    const got = await readJobStatus(cfg, "job-abcdef0123");
+    expect(got?.state).toBe("running");
+    expect(calls[0].url).toContain("ref=teledrive-jobs");
+    expect((calls[0].init.headers as Record<string, string>).Accept).toBe("application/vnd.github.raw");
   });
 
-  it("submits job and returns runId", async () => {
-    const { getSecret } = await import("@/lib/secure/vault");
-    // Sequential calls: owner, repo, github token, channel ID
-    vi.mocked(getSecret)
-      .mockResolvedValueOnce("kartikkamboj380-star") // owner
-      .mockResolvedValueOnce("teledrive") // repo
-      .mockResolvedValueOnce("ghp_token") // github token
-      .mockResolvedValueOnce("-1001234567890"); // channel ID
-
-    // Mock workflow dispatch (204 No Content)
-    mockFetch.mockResolvedValueOnce(new Response(null, { status: 204 }));
-
-    // Mock findLatestRunId
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({ workflow_runs: [{ id: 42 }] }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
-    );
-
-    const result = await submitRemoteImport(
-      "https://huggingface.co/owner/model",
-      0,
-      "/Hugging Face",
-      3
-    );
-
-    expect(result.status).toBe("submitted");
-    expect(result.jobId).toMatch(/^remote-/);
-    expect(result.runId).toBe(42);
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-  });
-});
-
-describe("fetchRemoteJobStatus", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockFetch.mockReset();
+  it("returns null while the worker has not written a status yet", async () => {
+    mockFetch(() => new Response("", { status: 404 }));
+    expect(await readJobStatus(cfg, "job-abcdef0123")).toBeNull();
   });
 
-  it("returns null when no token", async () => {
-    const result = await fetchRemoteJobStatus("owner", "repo", 1, null);
-    expect(result).toBeNull();
+  it("writes a control file with the current sha so the update is accepted", async () => {
+    const calls = mockFetch((_url, init) => {
+      if (init.method === "PUT") return new Response("{}", { status: 200 });
+      return new Response(JSON.stringify({ sha: "abc123" }), { status: 200 });
+    });
+    await writeControl(cfg, "job-abcdef0123", "pause");
+    const put = calls.find((c) => c.init.method === "PUT")!;
+    const body = JSON.parse(String(put.init.body));
+    expect(body.sha).toBe("abc123");
+    expect(body.branch).toBe("teledrive-jobs");
+    expect(put.url).toContain("control/job-abcdef0123.json");
+    const decoded = JSON.parse(decodeURIComponent(escape(atob(body.content))));
+    expect(decoded.action).toBe("pause");
   });
 
-  it("maps completed run to completed status", async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: 42,
-          status: "completed",
-          conclusion: "success",
-          created_at: "2024-01-01T00:00:00Z",
-          updated_at: "2024-01-01T01:00:00Z",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
-    );
-
-    const result = await fetchRemoteJobStatus("owner", "repo", 42, "token");
-    expect(result).not.toBeNull();
-    expect(result!.status).toBe("completed");
-    expect(result!.error).toBeUndefined();
-  });
-
-  it("maps failed run to failed status", async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: 42,
-          status: "completed",
-          conclusion: "failure",
-          created_at: "2024-01-01T00:00:00Z",
-          updated_at: "2024-01-01T01:00:00Z",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
-    );
-
-    const result = await fetchRemoteJobStatus("owner", "repo", 42, "token");
-    expect(result!.status).toBe("failed");
-    expect(result!.error).toBe("Import job failed on remote worker");
-  });
-
-  it("maps queued run to queued status", async () => {
-    mockFetch.mockResolvedValueOnce(
-      new Response(
-        JSON.stringify({
-          id: 42,
-          status: "queued",
-          conclusion: null,
-          created_at: "2024-01-01T00:00:00Z",
-          updated_at: "2024-01-01T00:01:00Z",
-        }),
-        { status: 200, headers: { "Content-Type": "application/json" } }
-      )
-    );
-
-    const result = await fetchRemoteJobStatus("owner", "repo", 42, "token");
-    expect(result!.status).toBe("queued");
-  });
-});
-
-describe("cancelRemoteImport", () => {
-  beforeEach(() => {
-    vi.clearAllMocks();
-    mockFetch.mockReset();
-  });
-
-  it("returns false when no token", async () => {
-    const result = await cancelRemoteImport("owner", "repo", 1, null);
-    expect(result).toBe(false);
-  });
-
-  it("returns true on successful cancel", async () => {
-    mockFetch.mockResolvedValueOnce(new Response(null, { status: 202 }));
-
-    const result = await cancelRemoteImport("owner", "repo", 42, "token");
-    expect(result).toBe(true);
-    expect(mockFetch).toHaveBeenCalledWith(
-      "https://api.github.com/repos/owner/repo/actions/runs/42/cancel",
-      expect.objectContaining({ method: "POST" })
-    );
+  it("surfaces a failed control write as an error rather than silently succeeding", async () => {
+    mockFetch((_u, init) => (init.method === "PUT" ? new Response("", { status: 409 }) : new Response("", { status: 404 })));
+    await expect(writeControl(cfg, "job-abcdef0123", "cancel")).rejects.toBeInstanceOf(RemoteJobError);
   });
 });

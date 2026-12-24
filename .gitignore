@@ -46,3 +46,6 @@ release-dist/*
 !release-dist/build_dmg.sh
 # Local planning docs
 docs/superpowers/
+
+# remote worker bundle (built in CI)
+dist-worker/

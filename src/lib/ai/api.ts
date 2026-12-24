@@ -1,4 +1,3 @@
-import { logger } from "@/lib/logger";
 import { TeleFile, UploadItem } from "@/lib/types";
 import {
   AiToken,
@@ -345,13 +344,19 @@ export class AiApi {
 
   async importHfRepository(opts: { url: string }): Promise<{ importId: string }> {
     this.require("UPLOAD");
-    const { HfImportJob } = await import("@/lib/hf/importer");
-    const job = await HfImportJob.create(opts.url);
-    // Fire and forget; the gateway polls transfer status. Checkpoints make it
-    // resumable; failures are recorded per-file in the manifest.
-    void job.run().catch((err) => {
-      logger.error("[hf] API import failed:", err);
-    });
-    return { importId: job.manifest.importId };
+    return submitHfRepositoryImport(opts.url);
   }
+}
+
+/**
+ * Submits a Hugging Face repository import to the GitHub Actions worker. The
+ * phone never downloads model bytes; the returned id is the remote job id.
+ */
+export async function submitHfRepositoryImport(url: string): Promise<{ importId: string }> {
+  const { loadRemoteConfig, newJobId, submitRemoteJob } = await import("@/lib/hf/remoteImport");
+  const cfg = await loadRemoteConfig();
+  if (!cfg) throw new Error("GitHub is not configured; connect GitHub in Settings before importing.");
+  const jobId = newJobId();
+  await submitRemoteJob(cfg, { mode: "import-repo", jobId, sourceUrl: url, destinationFolder: "/Hugging Face", hfTokenIndex: 0 });
+  return { importId: jobId };
 }
