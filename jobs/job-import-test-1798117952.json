@@ -9,27 +9,42 @@
  "listingComplete": false,
  "listingPages": 0,
  "totalFiles": 1,
- "completedFiles": 0,
+ "completedFiles": 1,
  "failedFiles": 0,
  "totalBytes": 665,
- "uploadedBytes": 0,
+ "uploadedBytes": 665,
  "emptyDirectories": [],
  "warnings": [],
  "files": [
   {
    "path": "config.json",
    "size": 665,
-   "state": "uploading",
-   "telegramMessageIds": [],
-   "segmentCount": 0,
-   "uploadedBytes": 0,
+   "state": "complete",
+   "telegramMessageIds": [
+    134
+   ],
+   "segmentCount": 1,
+   "uploadedBytes": 665,
    "attempts": 1,
-   "updatedAt": 1798117979877
+   "updatedAt": 1798117982152,
+   "resume": {
+    "segments": [
+     {
+      "index": 0,
+      "fileId": "2468121106381315299",
+      "completedParts": 1,
+      "done": true,
+      "messageId": 134,
+      "name": "config.json"
+     }
+    ]
+   },
+   "sha256": "0daed7749b4f02b8f76240d5444551d7b08712dab4d0adb8239c56ba823bb7b4"
   }
  ],
  "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51592199949",
  "startedAt": 1798117976775,
- "updatedAt": 1798117979877,
+ "updatedAt": 1798117982152,
  "file": {
   "name": "config.json",
   "contentType": "text/plain",
