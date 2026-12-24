@@ -72,7 +72,6 @@ jobs:
         uses: actions/checkout@v7
 
       - name: Resolve job request
-        id: req
         env:
           EVENT: ${{ github.event_name }}
           IN_MODE: ${{ github.event.inputs.mode }}
@@ -82,33 +81,8 @@ jobs:
           IN_CHANNEL: ${{ github.event.inputs.telegram_channel_id }}
           IN_FOLDER: ${{ github.event.inputs.destination_folder }}
           IN_SCOPE: ${{ github.event.inputs.import_scope }}
-        run: |
-          set -euo pipefail
-          if [ "$EVENT" = "workflow_dispatch" ]; then
-            MODE="$IN_MODE"; JOB_ID="$IN_JOB_ID"; URL="$IN_URL"; IDX="${IN_TOKEN_INDEX:-0}"
-            CHANNEL="$IN_CHANNEL"; FOLDER="${IN_FOLDER:-/Hugging Face}"; SCOPE="${IN_SCOPE:-repo}"
-          else
-            REQ=$(ls .github/hf-requests/*.json | head -n 1)
-            read -r MODE JOB_ID URL IDX CHANNEL FOLDER SCOPE < <(node -e '
-              const r = require(process.argv[1]);
-              const v = (x, d) => (x === undefined || x === null || x === "" ? d : String(x));
-              console.log([v(r.mode), v(r.job_id), v(r.source_url), v(r.hf_token_index, "0"),
-                           v(r.telegram_channel_id), v(r.destination_folder, "/Hugging Face"), v(r.import_scope, "repo")].join(" "));
-            ' "$PWD/$REQ")
-          fi
-          case "$MODE" in detect-repo|import-repo|detect-direct|import-direct) ;; *) echo "::error::invalid mode"; exit 1;; esac
-          echo "$JOB_ID" | grep -Eq '^job-[a-f0-9]{8,64}$' || { echo "::error::invalid job_id"; exit 1; }
-          {
-            echo "JOB_MODE=$MODE"
-            echo "JOB_ID=$JOB_ID"
-            echo "SOURCE_URL=$URL"
-            echo "HF_TOKEN_INDEX=${IDX:-0}"
-            echo "TELEGRAM_CHANNEL_ID=$CHANNEL"
-            echo "DESTINATION_FOLDER=$FOLDER"
-            echo "IMPORT_SCOPE=$SCOPE"
-            echo "RUN_URL=${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
-          } >> "$GITHUB_ENV"
-          echo "Job $JOB_ID mode=$MODE scope=$SCOPE"
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node scripts/resolve-hf-request.mjs
 
       - name: Check required secrets (presence only)
         env:
