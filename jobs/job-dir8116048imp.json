@@ -1,0 +1,22 @@
+{
+ "schemaVersion": 1,
+ "jobId": "job-dir8116048imp",
+ "mode": "import-direct",
+ "sourceDisplay": "https://huggingface.co/gpt2/resolve/main/config.json",
+ "destinationFolder": "/Hugging Face",
+ "state": "running",
+ "stage": "detecting_file",
+ "listingComplete": false,
+ "listingPages": 0,
+ "totalFiles": 0,
+ "completedFiles": 0,
+ "failedFiles": 0,
+ "totalBytes": 0,
+ "uploadedBytes": 0,
+ "emptyDirectories": [],
+ "warnings": [],
+ "files": [],
+ "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51587071431",
+ "startedAt": 1798116079695,
+ "updatedAt": 1798116079953
+}
