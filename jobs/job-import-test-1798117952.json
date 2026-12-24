@@ -2,21 +2,39 @@
  "schemaVersion": 1,
  "jobId": "job-import-test-1798117952",
  "mode": "import-direct",
- "sourceDisplay": "https://huggingface.co/openai-community/gpt2/resolve/main/config.json",
+ "sourceDisplay": "https://huggingface.co/api/resolve-cache/models/openai-community/gpt2/607a30d783dfa663caf39e06633721c8d4cfcd7e/config.json?/openai-community/gpt2/resolve/main/config.json=[%E2%80%A6]&etag=[%E2%80%A6]",
  "destinationFolder": "/Hugging Face",
  "state": "running",
- "stage": "detecting_file",
+ "stage": "uploading_to_telegram",
  "listingComplete": false,
  "listingPages": 0,
- "totalFiles": 0,
+ "totalFiles": 1,
  "completedFiles": 0,
  "failedFiles": 0,
- "totalBytes": 0,
+ "totalBytes": 665,
  "uploadedBytes": 0,
  "emptyDirectories": [],
  "warnings": [],
- "files": [],
+ "files": [
+  {
+   "path": "config.json",
+   "size": 665,
+   "state": "queued",
+   "telegramMessageIds": [],
+   "segmentCount": 0,
+   "uploadedBytes": 0,
+   "attempts": 0,
+   "updatedAt": 1798117978379
+  }
+ ],
  "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51592199949",
  "startedAt": 1798117976775,
- "updatedAt": 1798117976951
+ "updatedAt": 1798117978379,
+ "file": {
+  "name": "config.json",
+  "contentType": "text/plain",
+  "size": 665,
+  "sourceHost": "huggingface.co",
+  "acceptRanges": true
+ }
 }
