@@ -5,7 +5,7 @@
  "sourceDisplay": "https://huggingface.co/openai-community/gpt2",
  "destinationFolder": "/Hugging Face",
  "state": "running",
- "stage": "resolving_repository",
+ "stage": "listing_files",
  "listingComplete": false,
  "listingPages": 0,
  "totalFiles": 0,
@@ -18,5 +18,14 @@
  "files": [],
  "runUrl": "https://github.com/kartikkamboj380-star/teledrive/actions/runs/51603649394",
  "startedAt": 1798122124915,
- "updatedAt": 1798122125120
+ "updatedAt": 1798122126676,
+ "repo": {
+  "type": "model",
+  "id": "openai-community/gpt2",
+  "requestedRevision": "(default branch)",
+  "commitSha": "607a30d783dfa663caf39e06633721c8d4cfcd7e",
+  "private": false,
+  "gated": false,
+  "accessDenied": false
+ }
 }
